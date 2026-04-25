@@ -17,4 +17,4 @@ local function hop()
     end
 end
 
-hop() -- Запуск прыжка сразу
+hop()
