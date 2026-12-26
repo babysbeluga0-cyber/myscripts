@@ -1,1718 +1,3068 @@
--- [[ СЕРВИСЫ ]]
+-- https://lua.expert
+
+local MAX_LEVEL = game.Players:GetAttribute("MAX_LEVEL")
+local XP_MODIFIER = game.Players:GetAttribute("XP_MODIFIER")
+local LEVEL_UP_CASH_MODIFIER = game.Players:GetAttribute("LEVEL_UP_CASH_MODIFIER")
+local START_XP = game.Players:GetAttribute("START_XP")
+
+game.Players:GetAttribute("MAX_BOUNTY")
+
+local v1 = NumberRange.new(10, 50)
 local Players = game:GetService("Players")
-local LocalPlayer = Players.LocalPlayer
-local Camera = workspace.CurrentCamera
-local UserInputService = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
-local CoreGui = game:GetService("CoreGui")
 local Lighting = game:GetService("Lighting")
+local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
+local Debris = game:GetService("Debris")
+local UserInputService = game:GetService("UserInputService")
+local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage, CurrentCamera = game.ReplicatedStorage, workspace.CurrentCamera
+local Sounds = script:WaitForChild("Sounds")
+local LocalPlayer = Players.LocalPlayer
+local v2 = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+local v3 = LocalPlayer:WaitForChild(Players:GetAttribute("PLAYER_STORAGE"))
+local Humanoid = v2:WaitForChild("Humanoid")
+local HumanoidRootPart = v2:WaitForChild("HumanoidRootPart")
+local Torso = v2:WaitForChild("Torso")
+local Events = ReplicatedStorage:WaitForChild("Events")
+local Mods = ReplicatedStorage:WaitForChild("Mods")
+local SI = ReplicatedStorage:WaitForChild("SI")
+local Highlight = Instance.new("Highlight")
+
+Highlight.FillTransparency = 1
+Highlight.OutlineTransparency = 0.8
+Highlight.OutlineColor = Color3.new(1, 1, 1)
+
+local clamp, _ = math.clamp, math.random
+local ceil = math.ceil
+local MedalClipper = require(Mods:WaitForChild("MedalClipper"))
+local InputHandler = require(Mods:WaitForChild("InputHandler"))
+local ItemDatabase = require(Mods:WaitForChild("ItemDatabase"))
+local Shared = require(Mods.ItemDatabase:WaitForChild("Shared"))
+local FormatNumber = require(Mods:WaitForChild("FormatNumber"))
+local Raycast = require(Mods:WaitForChild("Raycast"))
+local Spring = require(Mods:WaitForChild("Spring"))
+local WorldToGui = require(Mods:WaitForChild("WorldToGui"))
+local BloodEffects = require(Mods:WaitForChild("BloodEffects"))
+local ReducedEffects = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("ReducedEffects"))
+local v4
+local v5 = false
+local n1 = 100
+local n2 = 0
+local n3 = 0
+local v6 = false
+local v7 = false
+local v8 = false
+local v9 = false
+local v10 = false
+local v11 = false
+local v12 = false
+local v13 = false
+local v14
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local Parent = script.Parent
+local MainStaticGui = PlayerGui:WaitForChild("MainStaticGui")
+local OverlayGui = PlayerGui:WaitForChild("OverlayGui")
+local PlayerStatus = Parent:WaitForChild("PlayerStatus")
+local Background = PlayerStatus:WaitForChild("Background")
+local Health = Background:WaitForChild("Health"):WaitForChild("Health")
+local Stamina = Background:WaitForChild("Stamina"):WaitForChild("Stamina")
+local LimbStatus = PlayerStatus:WaitForChild("LimbStatus")
+local Children = LimbStatus:GetChildren()
+local ProgressBars = Parent:WaitForChild("ProgressBars")
+local DownedFrame = Parent:WaitForChild("DownedFrame")
+local UnderScreenEffects = Parent:WaitForChild("UnderScreenEffects")
+local OverScreenEffects = Parent:WaitForChild("OverScreenEffects")
+local Hurt = UnderScreenEffects:WaitForChild("Hurt")
+local HurtEdges = UnderScreenEffects:WaitForChild("HurtEdges")
+local StatModifiers = Parent:WaitForChild("StatModifiers")
 local TweenService = game:GetService("TweenService")
+local v15 = TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local v16 = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local v17 = TweenInfo.new(5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local v18 = TweenInfo.new(1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local v19 = TweenInfo.new(0.1, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+local v20 = TweenInfo.new(2, Enum.EasingStyle.Cubic, Enum.EasingDirection.InOut)
+local v21 = TweenInfo.new(1, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 
--- [[ НАСТРОЙКИ БИНДОВ ]]
-local Binds = {
-    Menu      = Enum.KeyCode.Insert,
-    Aimbot    = Enum.KeyCode.K,
-    Fly       = Enum.KeyCode.H,
-    Invisible = Enum.KeyCode.KeypadPlus,
-    Noclip    = Enum.KeyCode.V,
-    Speed     = Enum.KeyCode.Z,
-    JumpBoost = Enum.KeyCode.X,
-    InfJump   = Enum.KeyCode.B,
-    ESP       = Enum.KeyCode.U,
-    Bright    = Enum.KeyCode.L,
-    NPCAimbot = Enum.KeyCode.N,
-    NPCESP    = Enum.KeyCode.J,
-    Freecam   = Enum.KeyCode.P,
-    AntiRecoil= Enum.KeyCode.R,
-    Triggerbot = Enum.KeyCode.T,
-    SilentAim  = Enum.KeyCode.Y,
-    KillAura   = Enum.KeyCode.F,
-    AntiKnock  = Enum.KeyCode.G,
-    AutoReload = Enum.KeyCode.M,
-    InfStamina = Enum.KeyCode.Q,
-}
+TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 
-local Settings = {
-    AimbotTarget       = "Head",
-    FlySpeed           = 50,
-    InvisibleSpeed     = 50,
-    SpeedValue         = 50,
-    JumpPowerValue     = 100,
-    FreecamSpeed       = 50,
-    FreecamSensitivity = 0.01,
-    FreecamTargetFOV   = 70,
-    AimbotEnabled      = false,
-    FlyEnabled         = false,
-    InvisibleEnabled   = false,
-    NoclipEnabled      = false,
-    SpeedEnabled       = false,
-    JumpBoostEnabled   = false,
-    InfJumpEnabled     = false,
-    ESPEnabled         = true,
-    BrightEnabled      = false,
-    NPCAimbotEnabled   = false,
-    NPCAimRadius       = 150,
-    NPCRadiusEnabled   = true,
-    NPCESPEnabled      = false,
-    FreecamEnabled     = false,
-    AntiRecoilEnabled  = false,
-    AntiRecoilStrength = 3,
-    HitboxSize         = 0,
-    HitboxEnabled      = false,
-    InfStaminaEnabled  = false,
-    EmergencyJumpEnabled = false,
-    TriggerbotEnabled  = false,
-    TriggerbotDelay    = 0.05,
-    SilentAimEnabled   = false,
-    KillAuraEnabled    = false,
-    KillAuraRange      = 15,
-    AntiKnockbackEnabled = false,
-    AutoReloadEnabled  = false,
-    TeamCheckEnabled   = true,
-}
+local v22 = TweenInfo.new(10, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+local v23 = TweenInfo.new(1, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 
-local bindingAction  = nil
-local activeBindButton = nil
+_G.CharacterStates = {}
+ReplicatedStorage:WaitForChild("ToggledMenu"):Fire(nil)
+SI:Fire(true)
+Highlight.Parent = v2
+v2:SetAttribute("AutoRotate", true)
+Humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
+Humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming, false)
+LocalPlayer:GetMouse().Icon = "rbxassetid://8990979480"
+CurrentCamera.CameraSubject = Humanoid
+CurrentCamera.CameraType = Enum.CameraType.Custom
+SoundService.RolloffScale = 1
 
-local OrigLighting = {
-    Ambient       = Lighting.Ambient,
-    OutdoorAmbient= Lighting.OutdoorAmbient,
-    Brightness    = Lighting.Brightness,
-    ClockTime     = Lighting.ClockTime,
-    FogEnd        = Lighting.FogEnd,
-}
+local clone = ReplicatedStorage:WaitForChild("Particles"):WaitForChild("ColdSmoke"):Clone()
 
--- ======================================================
--- [[ GUI — ЦВЕТА И ШРИФТЫ ]]
--- ======================================================
-local THEME = {
-    bg        = Color3.fromRGB(16, 16, 22),
-    panel     = Color3.fromRGB(24, 24, 32),
-    card      = Color3.fromRGB(32, 32, 42),
-    cardHover = Color3.fromRGB(40, 40, 52),
-    accent    = Color3.fromRGB(120, 90, 255),
-    accent2   = Color3.fromRGB(0, 170, 255),
-    text      = Color3.fromRGB(235, 235, 245),
-    textDim   = Color3.fromRGB(150, 150, 170),
-    on        = Color3.fromRGB(70, 220, 120),
-    off       = Color3.fromRGB(230, 80, 80),
-    border    = Color3.fromRGB(45, 45, 60),
-}
+clone.Parent = v2:WaitForChild("Head", 1)
+TweenService:Create(CurrentCamera, v19, {
+    CFrame = HumanoidRootPart.CFrame
+}):Play()
+TweenService:Create(Lighting.CC2, v15, {
+    Saturation = 0,
+    Contrast = 0,
+    TintColor = Color3.new(1, 1, 1)
+}):Play()
+TweenService:Create(Lighting.ShopBlur, v15, {
+    Size = 0
+}):Play()
+TweenService:Create(Lighting.Blur, v15, {
+    Size = 0
+}):Play()
+TweenService:Create(Lighting.CC, v15, {
+    Saturation = -0.3,
+    Contrast = 0,
+    Brightness = 0,
+    TintColor = Color3.fromRGB(255, 236, 226)
+}):Play()
+TweenService:Create(Lighting.DoF, v15, {
+    FarIntensity = 0
+}):Play()
+TweenService:Create(Lighting.LowHealthCC, v15, {
+    Saturation = 0,
+    Contrast = 0,
+    Brightness = 0,
+    Enabled = false,
+    TintColor = Color3.new(1, 1, 1)
+}):Play()
+TweenService:Create(SoundService.GeneralSoundGroup.DownedEq, v15, {
+    HighGain = 0,
+    MidGain = 0,
+    LowGain = 0,
+    Enabled = false
+}):Play()
+TweenService:Create(SoundService.GeneralSoundGroup.LowHealthEq, v15, {
+    HighGain = 0,
+    MidGain = 0,
+    LowGain = 0,
+    Enabled = false
+}):Play()
+TweenService:Create(SoundService.GeneralSoundGroup.Eq, v15, {
+    HighGain = 0,
+    MidGain = 0,
+    LowGain = 0,
+    Enabled = false
+}):Play()
+TweenService:Create(SoundService.GeneralSoundGroup, v15, {
+    Volume = 1
+}):Play()
 
-local TAB_COLORS = {
-    Color3.fromRGB(230, 80, 80),   -- 1 Бой (красный)
-    Color3.fromRGB(70, 160, 255),  -- 2 Движение (синий)
-    Color3.fromRGB(70, 220, 120),  -- 3 ESP (зелёный)
-    Color3.fromRGB(190, 120, 240), -- 4 Телепорт (фиолетовый)
-    Color3.fromRGB(230, 190, 70),  -- 5 Прочее (жёлтый)
-}
-
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "UltimateExploitHub"
-ScreenGui.ResetOnSpawn = false
-if syn and syn.protect_gui then syn.protect_gui(ScreenGui) end
-ScreenGui.Parent = CoreGui
-
-local MainFrame = Instance.new("Frame")
-MainFrame.Size = UDim2.new(0, 660, 0, 620)
-MainFrame.Position = UDim2.new(0.5, -330, 0.5, -310)
-MainFrame.BackgroundColor3 = THEME.bg
-MainFrame.BorderSizePixel = 0
-MainFrame.Active = true
-MainFrame.Parent = ScreenGui
-Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 16)
-
-local MainStroke = Instance.new("UIStroke")
-MainStroke.Color = THEME.border
-MainStroke.Thickness = 1
-MainStroke.Parent = MainFrame
-
-local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(1, -56, 0, 46)
-Title.BackgroundColor3 = THEME.panel
-Title.Text = "  PREMIUM HUB V13.8"
-Title.TextColor3 = THEME.text
-Title.TextXAlignment = Enum.TextXAlignment.Left
-Title.Font = Enum.Font.GothamBold
-Title.TextSize = 15
-Title.Parent = MainFrame
-Instance.new("UICorner", Title).CornerRadius = UDim.new(0, 16)
-
-local CollapseBtn = Instance.new("TextButton")
-CollapseBtn.Size = UDim2.new(0, 42, 0, 42)
-CollapseBtn.Position = UDim2.new(1, -46, 0, 2)
-CollapseBtn.BackgroundColor3 = THEME.accent
-CollapseBtn.Text = "▼"
-CollapseBtn.TextColor3 = THEME.text
-CollapseBtn.Font = Enum.Font.GothamBold
-CollapseBtn.TextSize = 16
-CollapseBtn.Parent = MainFrame
-Instance.new("UICorner", CollapseBtn).CornerRadius = UDim.new(0, 8)
-
-local collapsed = false
-local fullSize = UDim2.new(0, 660, 0, 620)
-local collapsedSize = UDim2.new(0, 660, 0, 48)
-
-local SideBar, ContentArea
-
-CollapseBtn.MouseButton1Click:Connect(function()
-    collapsed = not collapsed
-    CollapseBtn.Text = collapsed and "▲" or "▼"
-    if SideBar then SideBar.Visible = not collapsed end
-    if ContentArea then ContentArea.Visible = not collapsed end
-    TweenService:Create(MainFrame, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = collapsed and collapsedSize or fullSize}):Play()
-end)
-
-local dragDragging, dragStart, dragStartPos = false, nil, nil
-Title.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 then
-        dragDragging = true; dragStart = input.Position; dragStartPos = MainFrame.Position
-    end
-end)
-UserInputService.InputChanged:Connect(function(input)
-    if dragDragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-        local d = input.Position - dragStart
-        MainFrame.Position = UDim2.new(dragStartPos.X.Scale, dragStartPos.X.Offset + d.X, dragStartPos.Y.Scale, dragStartPos.Y.Offset + d.Y)
-    end
-end)
-UserInputService.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 then dragDragging = false end
-end)
-
-local rainbowHue = 0
-task.spawn(function()
-    while true do
-        rainbowHue = (rainbowHue + 0.003) % 1
-        Title.TextColor3 = Color3.fromHSV(rainbowHue, 0.7, 1)
-        CollapseBtn.BackgroundColor3 = Color3.fromHSV(rainbowHue, 0.6, 0.7)
-        task.wait(0.02)
-    end
-end)
-
--- ======================================================
--- [[ БОКОВЫЕ ВКЛАДКИ ]]
--- ======================================================
-local TAB_NAMES = {"⚔ Бой", "🏃 Движение", "👁 ESP", "🎯 Телепорт", "⚙ Прочее"}
-
-SideBar = Instance.new("Frame")
-SideBar.Size = UDim2.new(0, 160, 1, -64)
-SideBar.Position = UDim2.new(0, 12, 0, 56)
-SideBar.BackgroundColor3 = THEME.panel
-SideBar.BorderSizePixel = 0
-SideBar.Parent = MainFrame
-Instance.new("UICorner", SideBar).CornerRadius = UDim.new(0, 12)
-
-local SidePad = Instance.new("UIPadding")
-SidePad.PaddingTop = UDim.new(0, 8)
-SidePad.PaddingBottom = UDim.new(0, 8)
-SidePad.PaddingLeft = UDim.new(0, 8)
-SidePad.PaddingRight = UDim.new(0, 8)
-SidePad.Parent = SideBar
-
-local SideLayout = Instance.new("UIListLayout")
-SideLayout.Padding = UDim.new(0, 8)
-SideLayout.Parent = SideBar
-
-ContentArea = Instance.new("Frame")
-ContentArea.Size = UDim2.new(1, -184, 1, -64)
-ContentArea.Position = UDim2.new(0, 172, 0, 56)
-ContentArea.BackgroundTransparency = 1
-ContentArea.Parent = MainFrame
-
-local tabFrames = {}
-local tabBtns   = {}
-local activeTab = 1
-
-local function switchTab(idx)
-    activeTab = idx
-    for i, f in ipairs(tabFrames) do
-        f.Visible = (i == idx)
-        if i == idx then
-            tabBtns[i].BackgroundColor3 = TAB_COLORS[i]
-            tabBtns[i].TextColor3 = Color3.fromRGB(255, 255, 255)
-        else
-            tabBtns[i].BackgroundColor3 = THEME.card
-            tabBtns[i].TextColor3 = TAB_COLORS[i]
-        end
-    end
+local function UpdateSettings() -- line: 161
+    -- upvalues: Health (copy), Stamina (copy), StatModifiers (copy)
+    Health.Parent.GroupTransparency = _G.Settings.Interface.Status_transparency
+    Stamina.Parent.GroupTransparency = _G.Settings.Interface.Status_transparency
+    Health.Amount.Visible = _G.Settings.Interface.Display_health_percentage
+    Stamina.Amount.Visible = _G.Settings.Interface.Display_stamina_percentage
+    StatModifiers.Visible = _G.Settings.Interface.Display_stat_modifiers
 end
 
-for i, name in ipairs(TAB_NAMES) do
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(1, 0, 0, 46)
-    btn.BackgroundColor3 = THEME.card
-    btn.Text = name
-    btn.TextColor3 = TAB_COLORS[i]
-    btn.Font = Enum.Font.GothamBold
-    btn.TextSize = 13
-    btn.TextXAlignment = Enum.TextXAlignment.Left
-    btn.AutoButtonColor = false
-    btn.Parent = SideBar
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 9)
-    tabBtns[i] = btn
+ReplicatedStorage:WaitForChild("UpdatedSettings").Event:Connect(UpdateSettings)
+UpdateSettings()
 
-    local sf = Instance.new("ScrollingFrame")
-    sf.Size = UDim2.new(1, 0, 1, 0)
-    sf.BackgroundTransparency = 1
-    sf.BorderSizePixel = 0
-    sf.CanvasSize = UDim2.new(0, 0, 0, 0)
-    sf.ScrollBarThickness = 4
-    sf.Visible = false
-    sf.Parent = ContentArea
+local t1 = {
+    {
+        Tilt = Spring.new(),
+        Offset = Spring.new((Vector3.new(0, 0, 0)))
+    },
+    {
+        Tilt = Spring.new(),
+        Offset = Spring.new((Vector3.new(0, 0, 0)))
+    }
+}
+local t2 = {}
 
-    local layout = Instance.new("UIListLayout")
-    layout.Padding = UDim.new(0, 6)
-    layout.Parent = sf
+local function GetShakeOcclusionScale(p1) -- line: 184
+    -- upvalues: CurrentCamera (copy), v2 (copy)
+    local WallOcclusionScale = p1:GetAttribute("WallOcclusionScale")
 
-    layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-        sf.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 16)
-    end)
+    if typeof(WallOcclusionScale) ~= "number" then
+        return 1
+    end
 
-    tabFrames[i] = sf
-    btn.MouseButton1Click:Connect(function() switchTab(i) end)
+    local v24 = RaycastParams.new()
+
+    v24.FilterType = Enum.RaycastFilterType.Exclude
+    v24.CollisionGroup = "RayCasts"
+    v24.FilterDescendantsInstances = {
+        v2,
+        p1:FindFirstAncestorOfClass("Model"),
+        workspace.Debris
+    }
+
+    local v25 = p1.Position - CurrentCamera.CFrame.Position
+
+    return workspace:Raycast(CurrentCamera.CFrame.Position, v25, v24) and math.clamp(WallOcclusionScale, 0, 1) or 1
 end
 
-for _, f in ipairs(tabFrames) do f.Visible = false end
-switchTab(1)
+local function ShakeCamera(p2, p3, p4, p5, p6, p7, p8) -- line: 199
+    -- upvalues: Lighting (copy), SoundService (copy), CurrentCamera (copy), OverScreenEffects (copy), TweenService (copy), t1 (copy)
+    local v26 = t1[p8 or 1]
 
--- ======================================================
--- [[ УВЕДОМЛЕНИЯ ]]
--- ======================================================
-local NotifyGui = Instance.new("ScreenGui")
-NotifyGui.Name = "HubNotifications"
-NotifyGui.ResetOnSpawn = false
-NotifyGui.DisplayOrder = 999
-if syn and syn.protect_gui then syn.protect_gui(NotifyGui) end
-NotifyGui.Parent = CoreGui
+    if not v26 then
+        warn("[CAMERA SHAKE]: Target spring not found!")
 
-local NotifyContainer = Instance.new("Frame")
-NotifyContainer.Size = UDim2.new(0, 320, 0, 420)
-NotifyContainer.Position = UDim2.new(0, 20, 1, -440)
-NotifyContainer.BackgroundTransparency = 1
-NotifyContainer.Parent = NotifyGui
-local NotifyLayout = Instance.new("UIListLayout")
-NotifyLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
-NotifyLayout.Padding = UDim.new(0, 6)
-NotifyLayout.Parent = NotifyContainer
+        return
+    end
 
-local function showNotification(featureName, isEnabled)
-    local color = isEnabled and THEME.on or THEME.off
-    local icon  = isEnabled and "✅" or "❌"
-    local statusText = isEnabled and "ВКЛ" or "ВЫКЛ"
+    v26.Tilt.Damper = 0.1 * p4
+    v26.Tilt.Speed = 50 * p5
+    v26.Offset.Damper = 0.1 * p4
+    v26.Offset.Speed = 25 * p5
 
-    local Frame = Instance.new("Frame")
-    Frame.Size = UDim2.new(1, 0, 0, 44)
-    Frame.BackgroundColor3 = THEME.panel
-    Frame.BackgroundTransparency = 0.05
-    Frame.BorderSizePixel = 0
-    Frame.ZIndex = 10
-    Frame.Parent = NotifyContainer
-    Instance.new("UICorner", Frame).CornerRadius = UDim.new(0, 10)
-
-    local Accent = Instance.new("Frame")
-    Accent.Size = UDim2.new(0, 4, 1, -8)
-    Accent.Position = UDim2.new(0, 4, 0, 4)
-    Accent.BackgroundColor3 = color
-    Accent.BorderSizePixel = 0
-    Accent.ZIndex = 11
-    Accent.Parent = Frame
-    Instance.new("UICorner", Accent).CornerRadius = UDim.new(0, 2)
-
-    local Text = Instance.new("TextLabel")
-    Text.Size = UDim2.new(1, -18, 1, 0)
-    Text.Position = UDim2.new(0, 14, 0, 0)
-    Text.BackgroundTransparency = 1
-    Text.TextSize = 13
-    Text.Font = Enum.Font.GothamSemibold
-    Text.TextXAlignment = Enum.TextXAlignment.Left
-    Text.TextTransparency = 0
-    Text.Text = icon .. " " .. featureName .. ": " .. statusText
-    Text.TextColor3 = color
-    Text.ZIndex = 11
-    Text.Parent = Frame
-
-    task.delay(2.5, function()
-        if not Frame or not Frame.Parent then return end
-        local t1 = TweenService:Create(Frame,  TweenInfo.new(0.4), {BackgroundTransparency = 1})
-        local t2 = TweenService:Create(Text,   TweenInfo.new(0.4), {TextTransparency = 1})
-        local t3 = TweenService:Create(Accent, TweenInfo.new(0.4), {BackgroundTransparency = 1})
-        t1:Play(); t2:Play(); t3:Play()
-        t1.Completed:Connect(function() if Frame and Frame.Parent then Frame:Destroy() end end)
-    end)
-end
-
--- ======================================================
--- [[ ХЕЛПЕРЫ UI ]]
--- ======================================================
-local function createSectionHeader(text, tabIdx)
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -10, 0, 28)
-    lbl.BackgroundColor3 = THEME.panel
-    lbl.Text = "  " .. text
-    lbl.TextColor3 = TAB_COLORS[tabIdx]
-    lbl.Font = Enum.Font.GothamBlack
-    lbl.TextSize = 13
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.Parent = tabFrames[tabIdx]
-    Instance.new("UICorner", lbl).CornerRadius = UDim.new(0, 7)
-end
-
-local function createFeatureRow(name, bindName, toggleCallback, defaultState, tabIdx)
-    local Row = Instance.new("Frame")
-    Row.Size = UDim2.new(1, -10, 0, 48)
-    Row.BackgroundColor3 = THEME.card
-    Row.BorderSizePixel = 0
-    Row.Parent = tabFrames[tabIdx]
-    Instance.new("UICorner", Row).CornerRadius = UDim.new(0, 9)
-
-    local ToggleBtn = Instance.new("TextButton")
-    ToggleBtn.Size = UDim2.new(0.6, 0, 1, 0)
-    ToggleBtn.BackgroundTransparency = 1
-    ToggleBtn.Font = Enum.Font.GothamSemibold
-    ToggleBtn.TextSize = 14
-    ToggleBtn.TextXAlignment = Enum.TextXAlignment.Left
-    ToggleBtn.Parent = Row
-
-    local BindBtn = Instance.new("TextButton")
-    BindBtn.Size = UDim2.new(0.36, 0, 0.65, 0)
-    BindBtn.Position = UDim2.new(0.62, 0, 0.175, 0)
-    BindBtn.BackgroundColor3 = THEME.panel
-    if bindName then
-        BindBtn.Text = "Бинд: " .. (Binds[bindName] and Binds[bindName].Name or "?")
+    if typeof(p2) == "Vector3" then
+        v26.Tilt:Impulse(p3)
+        v26.Offset:Impulse(p2)
     else
-        BindBtn.Text = "Нет бинда"
-        BindBtn.TextColor3 = THEME.textDim
-    end
-    BindBtn.TextColor3 = THEME.text
-    BindBtn.Font = Enum.Font.Gotham
-    BindBtn.TextSize = 11
-    BindBtn.Parent = Row
-    Instance.new("UICorner", BindBtn).CornerRadius = UDim.new(0, 6)
+        local v27 = CurrentCamera.CFrame.Position - p2.Position
+        local v29 = math.clamp((v27.Magnitude - p2.Min) / (p2.Max - p2.Min), 0, 1)
+        local v30 = (1 - v29) * p3
 
-    local state = defaultState or false
-    local function updateVisuals(silent)
-        if state then
-            ToggleBtn.Text = "  " .. name .. ": [ВКЛ]"
-            ToggleBtn.TextColor3 = THEME.on
-        else
-            ToggleBtn.Text = "  " .. name .. ": [ВЫКЛ]"
-            ToggleBtn.TextColor3 = THEME.off
+        if not p7 then
+            local v31 = TweenInfo.new(p6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+            OverScreenEffects.Flash.BackgroundTransparency = v29 * 1.5
+            TweenService:Create(OverScreenEffects.Flash, v31, {
+                BackgroundTransparency = 1
+            }):Play()
+            Lighting.Blur2.Size = (1 - v29) * 30
+            TweenService:Create(Lighting.Blur2, v31, {
+                Size = 0
+            }):Play()
+            SoundService.GeneralSoundGroup.Eq.Enabled = true
+            SoundService.GeneralSoundGroup.Eq.HighGain = (1 - v29) * -50
+            SoundService.GeneralSoundGroup.Eq.MidGain = (1 - v29) * -25
+            SoundService.GeneralSoundGroup.Eq.LowGain = 0
+            TweenService:Create(SoundService.GeneralSoundGroup.Eq, v31, {
+                HighGain = 0,
+                MidGain = 0,
+                LowGain = 0,
+                Enabled = false
+            }):Play()
         end
-        if not silent then showNotification(name, state) end
-    end
 
-    ToggleBtn.MouseButton1Click:Connect(function()
-        state = not state; updateVisuals(false); toggleCallback(state)
-    end)
-    BindBtn.MouseButton1Click:Connect(function()
-        if not bindName then return end
-        bindingAction = bindName; activeBindButton = BindBtn
-        BindBtn.Text = "...клавишу..."
-    end)
-
-    updateVisuals(true)
-    return function(ext)
-        if ext ~= state then
-            state = ext; updateVisuals(true)
-        end
+        v26.Tilt:Impulse(v30 / 2)
+        v26.Offset:Impulse(v27.Unit * v30)
     end
 end
 
-local function createSlider(name, min, max, default, callback, tabIdx)
-    local SliderFrame = Instance.new("Frame")
-    SliderFrame.Size = UDim2.new(1, -10, 0, 54)
-    SliderFrame.BackgroundColor3 = THEME.panel
-    SliderFrame.Parent = tabFrames[tabIdx]
-    Instance.new("UICorner", SliderFrame).CornerRadius = UDim.new(0, 9)
+ReplicatedStorage:WaitForChild("SH").Event:Connect(ShakeCamera)
+Events:WaitForChild("Player"):WaitForChild("CamShake").OnClientEvent:Connect(ShakeCamera)
 
-    local Label = Instance.new("TextLabel")
-    Label.Size = UDim2.new(1, 0, 0, 22)
-    Label.Position = UDim2.new(0, 12, 0, 2)
-    Label.BackgroundTransparency = 1
-    Label.Text = name .. ": " .. default
-    Label.TextColor3 = THEME.text
-    Label.Font = Enum.Font.Gotham
-    Label.TextSize = 13
-    Label.TextXAlignment = Enum.TextXAlignment.Left
-    Label.Parent = SliderFrame
+local function TiltShakeCamera(p9, p10, p11, p12) -- line: 248
+    -- upvalues: t1 (copy)
+    local v32 = t1[p12 or 1]
 
-    local Track = Instance.new("Frame")
-    Track.Size = UDim2.new(1, -32, 0, 7)
-    Track.Position = UDim2.new(0, 16, 0, 36)
-    Track.BackgroundColor3 = THEME.card
-    Track.Parent = SliderFrame
+    if v32 then
+        v32.Tilt.Damper = 0.25 * p10
+        v32.Tilt.Speed = 50 * p11
+        v32.Tilt:Impulse(p9)
 
-    local Fill = Instance.new("Frame")
-    Fill.Size = UDim2.new((default - min) / (max - min), 0, 1, 0)
-    Fill.BackgroundColor3 = THEME.accent2
-    Fill.BorderSizePixel = 0
-    Fill.Parent = Track
-    Instance.new("UICorner", Fill).CornerRadius = UDim.new(0, 4)
-
-    local MainBtn = Instance.new("TextButton")
-    MainBtn.Size = UDim2.new(1, 0, 1, 0)
-    MainBtn.BackgroundTransparency = 1
-    MainBtn.Text = ""
-    MainBtn.Parent = Track
-
-    local function updateSlider(input)
-        local pos = math.clamp((input.Position.X - Track.AbsolutePosition.X) / Track.AbsoluteSize.X, 0, 1)
-        Fill.Size = UDim2.new(pos, 0, 1, 0)
-        local val = math.floor(min + pos * (max - min))
-        Label.Text = name .. ": " .. val
-        callback(val)
+        return
     end
 
-    local dragging = false
-    MainBtn.InputBegan:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true end end)
-    UserInputService.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end end)
-    UserInputService.InputChanged:Connect(function(i) if dragging and i.UserInputType == Enum.UserInputType.MouseMovement then updateSlider(i) end end)
+    warn("[CAMERA SHAKE]: Target spring not found!")
 end
 
--- ======================================================
--- [[ ЛОГИКА ФУНКЦИЙ ]]
--- ======================================================
-
-local function toggleFullBright(enable)
-    Settings.BrightEnabled = enable
-    if enable then
-        Lighting.Ambient        = Color3.fromRGB(255, 255, 255)
-        Lighting.OutdoorAmbient = Color3.fromRGB(255, 255, 255)
-        Lighting.Brightness     = 3
-        Lighting.ClockTime      = 14
-        Lighting.FogEnd         = 9e9
-    else
-        Lighting.Ambient        = OrigLighting.Ambient
-        Lighting.OutdoorAmbient = OrigLighting.OutdoorAmbient
-        Lighting.Brightness     = OrigLighting.Brightness
-        Lighting.ClockTime      = OrigLighting.ClockTime
-        Lighting.FogEnd         = OrigLighting.FogEnd
-    end
-end
-Lighting.Changed:Connect(function()
-    if Settings.BrightEnabled then
-        Lighting.Ambient = Color3.fromRGB(255,255,255)
-        Lighting.OutdoorAmbient = Color3.fromRGB(255,255,255)
-        Lighting.Brightness = 3; Lighting.ClockTime = 14; Lighting.FogEnd = 9e9
-    end
+ReplicatedStorage:WaitForChild("TSH").Event:Connect(TiltShakeCamera)
+CollectionService:GetInstanceAddedSignal("ShakeOrigin"):Connect(function(p13) -- line: 262
+    -- upvalues: t2 (copy)
+    table.insert(t2, p13)
+end)
+CollectionService:GetInstanceRemovedSignal("ShakeOrigin"):Connect(function(p14) -- line: 266
+    -- upvalues: t2 (copy)
+    table.remove(t2, table.find(t2, p14))
 end)
 
--- ======================================================
--- [[ NOCLIP (ИСПРАВЛЕНО) ]]
--- ======================================================
-local origCanCollide = {}
-local noclipWasActive = false
+local t3 = {}
+local t4 = {
+    "downedIdle",
+    "downedWalk",
+    "crouchIdle",
+    "crouchWalk",
+    "sprint",
+    "hurtSprint"
+}
+local v33 = v2:GetAttribute("AnimationPack") or ""
+local _require = require(ReplicatedStorage:WaitForChild("AnimationPacks"):FindFirstChild(v33) or ReplicatedStorage.AnimationPacks.Default)
 
-local function applyNoclipState(active)
-    local character = LocalPlayer.Character
-    if not character then return end
+for v34, v35 in pairs(_require) do
+    if table.find(t4, v34) then
+        v33 = v35[1]
 
-    if active then
-        for _, part in ipairs(character:GetDescendants()) do
-            if part:IsA("BasePart") then
-                if origCanCollide[part] == nil then
-                    origCanCollide[part] = part.CanCollide
-                end
-                part.CanCollide = false
-            end
-        end
-    else
-        if noclipWasActive then
-            for part, orig in pairs(origCanCollide) do
-                if part and part.Parent then
-                    part.CanCollide = orig
-                end
-            end
-            origCanCollide = {}
-        end
+        local Animation = Instance.new("Animation")
+
+        Animation.AnimationId = v33.id
+        t3[v34] = {
+            Animation = Humanoid:WaitForChild("Animator"):LoadAnimation(Animation),
+            Speed = v33.speedModifier
+        }
+        t3[v34].Animation.Priority = Enum.AnimationPriority.Idle
     end
-    noclipWasActive = active
 end
 
-local function isNoclipActive()
-    return Settings.NoclipEnabled
-        or Settings.FlyEnabled
-        or Settings.InvisibleEnabled
-        or tempNoclipActive
-end
+local function PlayAnimation(p15, p16, p17, p18) -- line: 295
+    -- upvalues: v5 (ref), t3 (copy)
+    for v36, v37 in pairs(t3) do
+        local v38 = v37.Speed or p17 or 16
 
--- ======================================================
--- [[ FREECAM ]]
--- ======================================================
-local fcCameraCF = CFrame.new()
-local fcPanDelta, fcTargetPanDelta = Vector2.zero, Vector2.zero
-local fcVelocity = Vector3.zero
-local fcConnection, fcPointerConn = nil, nil
-local function toggleFreecam(enable)
-    Settings.FreecamEnabled = enable
-    local character = LocalPlayer.Character
-    local root = character and character:FindFirstChild("HumanoidRootPart")
-    if enable then
-        if fcConnection  then fcConnection:Disconnect()  end
-        if fcPointerConn then fcPointerConn:Disconnect() end
-        if root then root.Anchored = true end
-        fcCameraCF = Camera.CFrame
-        Settings.FreecamTargetFOV = 70
-        Camera.FieldOfView = 70
-        fcVelocity = Vector3.zero
-        fcPanDelta = Vector2.zero
-        fcTargetPanDelta = Vector2.zero
-        Camera.CameraType = Enum.CameraType.Scriptable
-        fcPointerConn = UserInputService.InputChanged:Connect(function(input)
-            if not Settings.FreecamEnabled then return end
-            if input.UserInputType == Enum.UserInputType.MouseWheel then
-                if input.Position.Z > 0 then
-                    Settings.FreecamTargetFOV = math.clamp(Settings.FreecamTargetFOV - 6, 8, 120)
-                else
-                    Settings.FreecamTargetFOV = math.clamp(Settings.FreecamTargetFOV + 6, 8, 120)
-                end
+        if v36 == p15 then
+            if p16 then
+                v37.Animation:AdjustSpeed(p16 / v38)
             end
-        end)
-        fcConnection = RunService.RenderStepped:Connect(function(dt)
-            if not Settings.FreecamEnabled then return end
-            Camera.FieldOfView = Camera.FieldOfView + (Settings.FreecamTargetFOV - Camera.FieldOfView) * 0.12
-            if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
-                UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
-                local delta = UserInputService:GetMouseDelta()
-                fcTargetPanDelta = fcTargetPanDelta - Vector2.new(delta.X, delta.Y) * Settings.FreecamSensitivity
+
+            if v37.Animation.IsPlaying == false then
+                v37.Animation:Play(p18 or 0.15)
+            end
+        elseif v37.Animation.IsPlaying == true then
+            if v36 == "hurtSprint" or v36 == "sprint" then
+                v37.Animation:Stop(0.35)
+            elseif v36 == "crouchWalk" or v36 == "crouchIdle" then
+                v37.Animation:Stop(0.25)
+            elseif v36 == "downedIdle" and v5 == false then
+                v37.Animation:Stop(0.05)
             else
-                UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+                v37.Animation:Stop(p18 or 0.75)
             end
-            fcPanDelta = fcPanDelta + (fcTargetPanDelta - fcPanDelta) * 0.25
-            local rotation = CFrame.Angles(0, fcPanDelta.X, 0) * CFrame.Angles(fcPanDelta.Y, 0, 0)
-            local inputDir = Vector3.zero
-            if UserInputService:IsKeyDown(Enum.KeyCode.W) then inputDir = inputDir + rotation.LookVector  end
-            if UserInputService:IsKeyDown(Enum.KeyCode.S) then inputDir = inputDir - rotation.LookVector  end
-            if UserInputService:IsKeyDown(Enum.KeyCode.A) then inputDir = inputDir - rotation.RightVector end
-            if UserInputService:IsKeyDown(Enum.KeyCode.D) then inputDir = inputDir + rotation.RightVector end
-            if UserInputService:IsKeyDown(Enum.KeyCode.Space)     then inputDir = inputDir + Vector3.yAxis end
-            if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then inputDir = inputDir - Vector3.yAxis end
-            if inputDir.Magnitude > 0 then inputDir = inputDir.Unit * Settings.FreecamSpeed end
-            fcVelocity = fcVelocity + (inputDir - fcVelocity) * (8 * dt)
-            fcCameraCF = CFrame.new(fcCameraCF.Position + fcVelocity * dt) * rotation
-            Camera.CFrame = fcCameraCF
+        end
+    end
+end
+
+local n4 = 0
+local v39 = true
+
+local function DisableBackpack(p19, p20) -- line: 334
+    -- upvalues: n4 (ref)
+    if p20 or n4 < p19 then
+        n4 = p19
+    end
+end
+
+ReplicatedStorage:WaitForChild("SIT").Event:Connect(DisableBackpack)
+
+local function LerpNumber(p21, p22, p23) -- line: 343
+    return p21 + (p22 - p21) * p23
+end
+
+local function UpdateSprinting(p24) -- line: 348
+    -- upvalues: v2 (copy), v10 (ref)
+    if p24 == true then
+        if v10 == false then
+            v10 = true
+            v2:SetAttribute("Sprinting", v10)
+        end
+    elseif p24 == false and v10 == true then
+        v10 = false
+        v2:SetAttribute("Sprinting", v10)
+    end
+end
+
+local function ToggleCinematicMode(p25, p26, p27) -- line: 363
+    -- upvalues: ReplicatedStorage (copy), LocalPlayer (copy), SI (copy), v12 (ref), v13 (ref), Parent (copy), MainStaticGui (copy), PlayerStatus (copy), v39 (ref)
+    local v42 = v12
+
+    if not v42 or not p25 then
+        local v43 = v13
+
+        if not v43 or p27 then
+            local DisableUI = ReplicatedStorage:GetAttribute("DisableUI")
+
+            v13 = p27
+
+            local v44 = not DisableUI and p25
+
+            if not v44 and not p26 and not DisableUI then
+                ReplicatedStorage.Notify:Fire("CINEMATIC MODE ENABLED | PRESS J TO DISABLE")
+            end
+
+            local Character = LocalPlayer.Character
+            local v45, v46
+
+            if Character then
+                local DisableInventory = Character:GetAttribute("DisableInventory")
+
+                if DisableInventory then
+                    v45 = DisableInventory
+                    v46 = true
+                elseif Character:GetAttribute("TFERole") == "Nightbound" then
+                    v45 = true
+                    v46 = true
+                else
+                    v46 = false
+                end
+            else
+                v46 = false
+            end
+
+            if not v46 then
+                v45 = _G.CharacterStates and _G.CharacterStates.DisableInventory
+            end
+
+            local v47 = v39
+
+            SI:Fire(v47, v45 or not v44)
+            MainStaticGui.Enabled = v44
+            Parent.Enabled = v44 and not v45
+
+            if ReplicatedStorage:GetAttribute("HideNonEssentialUI") then
+                Parent.Minimap.Visible = false
+                Parent.LevelFrame.Visible = false
+                PlayerStatus.Position = UDim2.new(3, 0, 3, 0)
+            end
+        end
+    end
+end
+
+ToggleCinematicMode(true)
+ReplicatedStorage:WaitForChild("CinematicMode").Event:Connect(ToggleCinematicMode)
+
+local function UpdateDowned(p28) -- line: 405
+    -- upvalues: Lighting (copy), SoundService (copy), Sounds (copy), v5 (ref), Background (copy), DownedFrame (copy), TweenService (copy), v15 (copy), v20 (copy), v22 (copy)
+    if not p28 or v5 then
+        if not p28 and v5 then
+            v5 = false
+            Sounds.Downed:Stop()
+            Sounds.HeartbeatFast:Stop()
+            TweenService:Create(Lighting.CC, v15, {
+                Saturation = -0.3,
+                Contrast = 0.025,
+                Brightness = 0,
+                TintColor = Color3.fromRGB(255, 236, 226)
+            }):Play()
+            TweenService:Create(Lighting.DoF, v15, {
+                FarIntensity = 0
+            }):Play()
+            DownedFrame.Visible = false
+            TweenService:Create(SoundService.GeneralSoundGroup.DownedEq, v20, {
+                HighGain = 0,
+                MidGain = 0,
+                LowGain = 0,
+                Enabled = false
+            }):Play()
+            TweenService:Create(Background.Health, v15, {
+                GroupColor3 = Color3.fromRGB(101, 255, 84)
+            }):Play()
+            Background.Health.TopBar.HealthTitle.TextLabel.Text = "HEALTH"
+        end
+    else
+        v5 = true
+        TweenService:Create(Lighting.CC, v15, {
+            Saturation = -0.85,
+            Contrast = 0,
+            Brightness = 0,
+            TintColor = Color3.fromRGB(255, 100, 100)
+        }):Play()
+        TweenService:Create(Lighting.DoF, v15, {
+            FarIntensity = 0.5
+        }):Play()
+        DownedFrame.Visible = true
+        TweenService:Create(SoundService.GeneralSoundGroup.DownedEq, v20, {
+            Enabled = true,
+            HighGain = -80,
+            MidGain = -80,
+            LowGain = 0
+        }):Play()
+        Sounds.Downed:Play()
+        Sounds.HeartbeatFast:Play()
+        Sounds.HeartbeatFast.Volume = 0.12
+        TweenService:Create(Sounds.HeartbeatFast, v22, {
+            Volume = 0,
+            Playing = false
+        }):Play()
+        TweenService:Create(Background.Health, v15, {
+            GroupColor3 = Color3.fromRGB(255, 0, 0)
+        }):Play()
+        Background.Health.TopBar.HealthTitle.TextLabel.Text = "DOWNED"
+    end
+end
+
+local function UpdateHealth(p29) -- line: 449
+    -- upvalues: v1 (copy), Lighting (copy), SoundService (copy), Sounds (copy), Humanoid (copy), clamp (copy), ceil (copy), v5 (ref), n1 (ref), v8 (ref), Health (copy), UnderScreenEffects (copy), Hurt (copy), HurtEdges (copy), TweenService (copy), v15 (copy), v20 (copy), v21 (copy)
+    v8 = p29 <= 25
+
+    local v49 = 1 - math.clamp((p29 - v1.Min) / (v1.Max - v1.Min), 0, 1)
+
+    if not _G.CharacterStates.Died then
+        TweenService:Create(UnderScreenEffects.LowHealth, v20, {
+            ImageTransparency = 1 - v49
+        }):Play()
+        TweenService:Create(Lighting.LowHealthCC, v15, {
+            Contrast = 0,
+            Brightness = 0,
+            TintColor = Color3.new(1, 1, 1):Lerp(Color3.new(1, 0.5, 0.5), v49),
+            Saturation = 0 + -0.5 * v49,
+            Enabled = v49 > 0
+        }):Play()
+        TweenService:Create(SoundService.GeneralSoundGroup.LowHealthEq, v15, {
+            MidGain = 0,
+            HighGain = 0 + -15 * v49,
+            LowGain = 0 + 5 * v49,
+            Enabled = v49 > 0
+        }):Play()
+    end
+
+    local v50 = v8
+    local v51 = if not v50 then v5 else nil
+
+    if v50 or v51 then
+        v51 = not _G.CharacterStates.Died
+    end
+
+    if not v51 or Sounds.LowHealth.Playing then
+        if not v51 and Sounds.LowHealth.Playing then
+            Sounds.LowHealth:Stop()
+        end
+    else
+        Sounds.LowHealth:Play()
+    end
+
+    if p29 < n1 then
+        local v53 = math.min(n1 - p29, 20) / 20
+
+        HurtEdges.ImageTransparency = 1 - v53
+        HurtEdges.BackgroundTransparency = math.max(1 - v53, 0.5)
+        TweenService:Create(HurtEdges, TweenInfo.new(math.clamp(v53, 0.5, 1), Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            ImageTransparency = 1,
+            BackgroundTransparency = 1
+        }):Play()
+        Hurt.ImageTransparency = 1 - v53
+        Hurt.BackgroundTransparency = math.max(1 - v53, 0.75)
+        TweenService:Create(Hurt, TweenInfo.new(math.clamp(v53, 0.5, 1), Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            ImageTransparency = 1,
+            BackgroundTransparency = 1
+        }):Play()
+    end
+
+    n1 = p29
+
+    local v57 = UDim2.new(clamp(p29 / Humanoid.MaxHealth, 0, 1), 0, 1, 0)
+
+    TweenService:Create(Health.Bar, v15, {
+        Size = v57
+    }):Play()
+    TweenService:Create(Health.Bar2, v21, {
+        Size = v57
+    }):Play()
+    TweenService:Create(Health.Amount.Bar, v15, {
+        Offset = Vector2.new(v57.X.Scale, 0)
+    }):Play()
+    Health.Amount.Text = ceil(p29) .. "%"
+
+    if Humanoid.MaxHealth >= 1E+09 then
+        Health.Amount.Text = "INF"
+    end
+end
+
+Humanoid.HealthChanged:Connect(UpdateHealth)
+UpdateHealth(Humanoid.Health)
+
+local v58 = Health:WaitForChild("LimitedHealth", 5)
+
+local function UpdateLimitedHealth() -- line: 527
+    -- upvalues: v2 (copy), Humanoid (copy), clamp (copy), TweenService (copy), v15 (copy), v58 (copy)
+    if not v58 then
+        return
+    end
+
+    local SoulDrained = v2:GetAttribute("SoulDrained")
+    local v59, v60
+
+    if typeof(SoulDrained) == "Vector2" and SoulDrained.X > 0 then
+        local Y = SoulDrained.Y
+
+        if Y then
+            v59 = Y
+            v60 = true
+        else
+            v60 = false
+        end
+    else
+        v60 = false
+    end
+
+    if not v60 then
+        v59 = 0
+    end
+
+    local v62 = clamp(v59 / math.max(Humanoid.MaxHealth, 1), 0, 1)
+    local Y = v58.Size.Y
+
+    TweenService:Create(v58, v15, {
+        Size = UDim2.new(v62, 0, Y.Scale, Y.Offset)
+    }):Play()
+end
+
+v2:GetAttributeChangedSignal("SoulDrained"):Connect(UpdateLimitedHealth)
+Humanoid:GetPropertyChangedSignal("MaxHealth"):Connect(UpdateLimitedHealth)
+UpdateLimitedHealth()
+
+local function LoadAnimation(p30) -- line: 545
+    -- upvalues: Humanoid (copy)
+    local Animation = Instance.new("Animation")
+
+    Animation.AnimationId = p30
+
+    return Humanoid:WaitForChild("Animator"):LoadAnimation(Animation)
+end
+
+local t6 = {}
+local EffectStatuses = Parent:WaitForChild("EffectStatuses")
+local StatusEffectDatabase = require(Mods:WaitForChild("StatusEffectDatabase"))
+local Shared2 = require(Mods:WaitForChild("StatusEffectDatabase"):WaitForChild("Shared"))
+local ClientEffects = require(Mods.StatusEffectDatabase:WaitForChild("ClientEffects"))
+local Themes = require(Mods.StatusEffectDatabase:WaitForChild("Themes"))
+
+for v63, v64 in pairs(StatusEffectDatabase) do
+    Mods = Themes[v64.Theme]
+
+    if Mods then
+        local clone = script.Frames.Effect:Clone()
+
+        clone.Name = v63
+        clone.Visible = false
+
+        if v64.Icon then
+            clone.Icon.Image = v64.Icon
+        else
+            clone.Icon.Visible = false
+            clone.NoIcon.Visible = true
+        end
+
+        if v64.Description then
+            clone.Info.Title.Text = v64.Title
+            clone.Info.Desc.Text = v64.Description
+        else
+            clone.Info.OnlyTitle.Text = v64.Title
+            clone.Info.OnlyTitle.Visible = true
+            clone.Info.Title.Visible = false
+            clone.Info.Desc.Visible = false
+        end
+
+        clone.Edge.ImageColor3 = Mods.BackgroundColor
+        clone.Edge2.ImageColor3 = Mods.BackgroundColor
+        clone.Shine.ImageColor3 = Mods.BackgroundColor
+        clone.Bar.BackgroundColor3 = Mods.BackgroundColor
+        clone.Bar.Extend.BackgroundColor3 = Mods.BackgroundColor
+        clone.Info.Shine.ImageColor3 = Mods.BackgroundColor
+        clone.Info.OnlyTitle.TextColor3 = Mods.IconColor
+        clone.Info.Title.TextColor3 = Mods.IconColor
+        clone.Info.Desc.TextColor3 = Mods.IconColor
+        clone.NoIcon.TextColor3 = Mods.IconColor
+        clone.Icon.ImageColor3 = Mods.IconColor
+        clone.ValueText.TextColor3 = Mods.IconColor
+        clone.MouseEnter:Connect(function() -- line: 611
+            -- upvalues: Sounds (copy), TweenService (copy), v19 (copy), clone (copy)
+            TweenService:Create(clone, v19, {
+                BackgroundTransparency = 0,
+                ZIndex = 25
+            }):Play()
+            TweenService:Create(clone.Info, v19, {
+                BackgroundTransparency = 0,
+                Visible = true,
+                Size = UDim2.new(2.5, 0, 1, 0)
+            }):Play()
+            TweenService:Create(clone.Edge2, v19, {
+                Position = UDim2.new(3.5, 1, 0.5, 0)
+            }):Play()
+            TweenService:Create(clone.Bar.Extend, v19, {
+                Size = UDim2.new(2.5, 0, 1, 0)
+            }):Play()
+            Sounds.Hover:Play()
+        end)
+        clone.MouseLeave:Connect(function() -- line: 619
+            -- upvalues: TweenService (copy), v19 (copy), clone (copy)
+            TweenService:Create(clone, v19, {
+                BackgroundTransparency = 0.7,
+                ZIndex = 1
+            }):Play()
+            TweenService:Create(clone.Info, v19, {
+                BackgroundTransparency = 0.7,
+                Visible = false,
+                Size = UDim2.new(0, 0, 1, 0)
+            }):Play()
+            TweenService:Create(clone.Edge2, v19, {
+                Position = UDim2.new(1, 1, 0.5, 0)
+            }):Play()
+            TweenService:Create(clone.Bar.Extend, v19, {
+                Size = UDim2.new(0, 0, 1, 0)
+            }):Play()
+        end)
+
+        local tween = TweenService:Create(clone.Icon.Gradient, v15, {
+            Offset = Vector2.new(0, -1)
+        })
+
+        tween:Play()
+        tween.Completed:Connect(function() -- line: 630
+            -- upvalues: clone (copy), tween (copy)
+            clone.Icon.Gradient.Offset = Vector2.new(0, 1)
+            tween:Play()
+        end)
+        t6[v63] = {
+            Highest = 0,
+            Value = 0,
+            Icon = clone,
+            Animations = {},
+            Stats = v64.Stats,
+            Settings = v64.Settings,
+            Priority = v64.Priority,
+            CustomEffects = ClientEffects[v63]
+        }
+
+        for v65, v66 in pairs(v64.Animations) do
+            local Animations = t6[v63].Animations
+            local MouseButton1Click = Instance.new("Animation")
+
+            MouseButton1Click.AnimationId = v66
+            Animations[v65] = Humanoid:WaitForChild("Animator"):LoadAnimation(MouseButton1Click)
+        end
+
+        if t6[v63].CustomEffects then
+            t6[v63].CustomEffects(nil, t6[v63], true)
+        end
+
+        clone.Parent = EffectStatuses
+        continue
+    end
+
+    warn("[STATUS EFFECTS]: Effect theme is not found!", v64.Theme)
+end
+
+local function UpdateStatusEffect(p31) -- line: 662
+    -- upvalues: v2 (copy), FormatNumber (copy), t6 (copy)
+    local v67 = t6[p31]
+
+    if v67 then
+        local Attribute = v2:GetAttribute(p31)
+
+        if Attribute then
+            if v67.Animations.Idle and not v67.Animations.Idle.IsPlaying then
+                v67.Animations.Idle:Play()
+            end
+
+            v67.Active = true
+            v67.Icon.Visible = not v67.Settings.Hidden
+            v67.Icon.ValueText.Text = v67.MaxValue and FormatNumber.Round(Attribute.Y / v67.MaxValue * 100) .. "%" or FormatNumber.Round(Attribute.Y, 2)
+
+            if typeof(Attribute) == "Vector2" then
+                if v67.Highest < Attribute.X then
+                    v67.Highest = Attribute.X
+                end
+
+                v67.Value = Attribute.Y
+                v67.Icon.Bar.Size = UDim2.new(1, 0, v67.Highest > 0 and Attribute.X / v67.Highest or 0, 0)
+
+                if v67.CustomEffects then
+                    v67.CustomEffects(Attribute, v67)
+                end
+            end
+        else
+            v67.Active = false
+            v67.Icon.Visible = false
+            v67.Highest = 0
+            v67.Value = 0
+
+            if v67.CustomEffects then
+                v67.CustomEffects(nil, v67, true)
+            end
+
+            if v67.Animations.Idle and v67.Animations.Idle.IsPlaying then
+                v67.Animations.Idle:Stop()
+            end
+        end
+    end
+end
+
+v2.AttributeChanged:Connect(UpdateStatusEffect)
+
+for v68 in pairs(t6) do
+    if v2:GetAttribute(v68) ~= nil then
+        UpdateStatusEffect(v68)
+    end
+end
+
+local v69 = true
+local v70 = false
+local v71 = false
+local v72
+local JumpCooldown = LimbStatus:WaitForChild("Extra"):WaitForChild("JumpCooldown")
+local n5 = 0.35
+local v73 = tick()
+local n6 = 0
+
+local function StartJumpCooldown() -- line: 731
+    -- upvalues: v2 (copy), Humanoid (copy), v14 (ref), TweenService (copy), v69 (ref), v70 (ref), v72 (ref), JumpCooldown (copy), n5 (ref), v73 (ref)
+    if v2:GetAttribute("NoJumpCooldown") then
+        v70 = false
+        task.delay(0.1, function() -- line: 735
+            -- upvalues: v70 (ref)
+            v70 = true
         end)
     else
-        if fcConnection  then fcConnection:Disconnect()  fcConnection  = nil end
-        if fcPointerConn then fcPointerConn:Disconnect() fcPointerConn = nil end
-        UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-        if root and not Settings.FlyEnabled then root.Anchored = false end
-        Camera.CameraType = Enum.CameraType.Custom
-        Camera.FieldOfView = 70
-    end
-end
+        task.spawn(function() -- line: 738
+            -- upvalues: Humanoid (copy), v14 (ref), TweenService (copy), v69 (ref), v70 (ref), v72 (ref), JumpCooldown (copy), n5 (ref), v73 (ref)
+            v69 = false
+            v14 = nil
+            v70 = false
+            task.delay(0.1, function() -- line: 742
+                -- upvalues: v70 (ref)
+                v70 = true
+            end)
 
--- ======================================================
--- [[ FLY ]]
--- ======================================================
-local flyBv, flyBg
-local tempNoclipActive = false
-local lastFlyVelocity = Vector3.zero
-local function toggleFly(enable)
-    Settings.FlyEnabled = enable
-    local character = LocalPlayer.Character
-    local root = character and character:FindFirstChild("HumanoidRootPart")
-    local hum  = character and character:FindFirstChildOfClass("Humanoid")
-    if not root then return end
-    if enable then
-        if hum then hum.PlatformStand = true end
-        if root:FindFirstChild("_bv") then root:FindFirstChild("_bv"):Destroy() end
-        if root:FindFirstChild("_bg") then root:FindFirstChild("_bg"):Destroy() end
-        flyBv = Instance.new("BodyVelocity")
-        flyBv.Name = "_bv"; flyBv.MaxForce = Vector3.new(1e5,1e5,1e5); flyBv.Velocity = Vector3.zero; flyBv.Parent = root
-        flyBg = Instance.new("BodyGyro")
-        flyBg.Name = "_bg"; flyBg.MaxTorque = Vector3.new(1e5,1e5,1e5); flyBg.P = 1e4; flyBg.Parent = root
-    else
-        if flyBv then flyBv:Destroy(); flyBv = nil end
-        if flyBg then flyBg:Destroy(); flyBg = nil end
-        if hum then hum.PlatformStand = false; hum:ChangeState(Enum.HumanoidStateType.GettingUp) end
-        tempNoclipActive = true
-        local ok = pcall(function() root.AssemblyLinearVelocity = Vector3.new(lastFlyVelocity.X, -30, lastFlyVelocity.Z) end)
-        if not ok then root.Velocity = Vector3.new(lastFlyVelocity.X, -30, lastFlyVelocity.Z) end
-        task.delay(0.3, function()
-            tempNoclipActive = false
-            applyNoclipState(isNoclipActive())
+            local v74 = math.random(999)
+
+            v72 = v74
+            n5 = tick() - v73 < 2 and n5 + 0.35 or 0.35
+            v73 = tick()
+            Humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
+            JumpCooldown.Bar.Offset = Vector2.new(0, 1)
+            TweenService:Create(JumpCooldown.Bar, TweenInfo.new(n5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out), {
+                Offset = Vector2.new(0, 0)
+            }):Play()
+            task.wait(n5)
+
+            if v74 == v72 then
+                Humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+                v69 = true
+            end
         end)
     end
-    applyNoclipState(isNoclipActive())
 end
 
-RunService.Heartbeat:Connect(function()
-    if Settings.FlyEnabled and not Settings.FreecamEnabled then
-        local character = LocalPlayer.Character
-        local root = character and character:FindFirstChild("HumanoidRootPart")
-        if root and flyBv and flyBv.Parent and flyBg and flyBg.Parent then
-            local moveDir = Vector3.zero
-            if UserInputService:IsKeyDown(Enum.KeyCode.W) then moveDir = moveDir + Camera.CFrame.LookVector  end
-            if UserInputService:IsKeyDown(Enum.KeyCode.S) then moveDir = moveDir - Camera.CFrame.LookVector  end
-            if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveDir = moveDir - Camera.CFrame.RightVector end
-            if UserInputService:IsKeyDown(Enum.KeyCode.D) then moveDir = moveDir + Camera.CFrame.RightVector end
-            if UserInputService:IsKeyDown(Enum.KeyCode.Space)     then moveDir = moveDir + Vector3.yAxis end
-            if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then moveDir = moveDir - Vector3.yAxis end
-            lastFlyVelocity = (moveDir.Magnitude > 0 and moveDir.Unit or Vector3.zero) * Settings.FlySpeed
-            flyBv.Velocity = lastFlyVelocity
-            flyBg.CFrame = Camera.CFrame
+Humanoid.Jumping:Connect(function(p32) -- line: 770
+    -- upvalues: Humanoid (copy), HumanoidRootPart (copy), Events (copy), v10 (ref), v69 (ref), StartJumpCooldown (copy)
+    if v69 and p32 then
+        StartJumpCooldown()
+
+        if v10 then
+            HumanoidRootPart:ApplyImpulse(Humanoid.MoveDirection * 75)
+        end
+
+        Events.Player.Stamina:FireServer(5)
+    end
+end)
+
+local Jumping = Instance.new("Animation")
+
+Jumping.AnimationId = "rbxassetid://14498993498"
+
+local track = Humanoid:WaitForChild("Animator"):LoadAnimation(Jumping)
+local Children2 = Sounds.Slide:GetChildren()
+local Name
+local v75 = false
+local v76 = false
+
+local function ClampMagnitude(p33, p34) -- line: 796
+    if p33.magnitude == 0 then
+        return (Vector3.new(0, 0, 0))
+    end
+
+    return p33.Unit * math.min(p33.Magnitude, p34)
+end
+
+local function Slide() -- line: 801
+    -- upvalues: Debris (copy), ReplicatedStorage (copy), Sounds (copy), v2 (copy), Humanoid (copy), HumanoidRootPart (copy), Events (copy), Raycast (copy), v6 (ref), v10 (ref), v11 (ref), Shared2 (copy), StartJumpCooldown (copy), track (copy), Children2 (copy), Name (ref), v75 (ref), v76 (ref)
+    if v75 or _G.CharacterStates.NoSlide then
+        return
+    end
+
+    if v6 == false and v10 == true and v11 and not _G.CharacterStates.PreparingSwing and not _G.CharacterStates.Falling and _G.CharacterStates.AutoRotate and not _G.CharacterStates.Reloading and not _G.CharacterStates.Carrying and not v2:FindFirstChild("CarryWeld") and not v2:FindFirstChild("CarryingPlr") and not _G.CharacterStates.Finishing and not _G.CharacterStates.Ragdolled then
+        v75 = true
+        v6 = true
+        v2:SetAttribute("Sliding", true)
+
+        local v77 = _G.CharacterStates.PowerSlide and not _G.CharacterStates.PowerSlideCD
+        local v78, v79
+
+        if v77 then
+            v79 = 0.995
+            v78 = 25
+            Sounds.Booster:Play()
+            Events.Player.GearAbility:FireServer("Slide", true)
+        else
+            v79 = 0.97
+            v78 = 4
+        end
+
+        v76 = true
+        Events.Player.Stamina:FireServer(5)
+
+        local clone = ReplicatedStorage.Particles.Slide:Clone()
+
+        clone.Parent = HumanoidRootPart
+
+        local v81 = math.max(Shared2.GetScaledStats(_G.CharacterStates).SlideSpeed or 1, 0.15)
+        local BodyVelocity = Instance.new("BodyVelocity")
+
+        BodyVelocity.Name = "ActionVelocity"
+        BodyVelocity.MaxForce = Vector3.new(15000, 0, 15000)
+        BodyVelocity.Velocity = Humanoid.MoveDirection * (20 + v78) * math.clamp(Humanoid.WalkSpeed / 25, 1, 2) * v81
+        BodyVelocity.Parent = HumanoidRootPart
+        track:Play(0.25)
+        Sounds.SlideLoop:Play()
+
+        local v84
+
+        for _ = 1, 10 do
+            v84 = Children2[math.random(#Children2)]
+
+            if v84.Name ~= Name then
+                break
+            end
+        end
+
+        Name = v84.Name
+        v84:Play()
+
+        local HumanoidRootPartPosition, HumanoidRootPartPosition2 = HumanoidRootPart.Position, HumanoidRootPart.Position
+
+        while task.wait(0.025) do
+            BodyVelocity.Velocity *= v79
+
+            local v85
+
+            if v77 then
+                v85 = true
+            else
+                local v86 = Humanoid.FloorMaterial ~= Enum.Material.Air or Raycast.CastRay(HumanoidRootPart.Position, Vector3.new(0, -4, 0), {
+                    CanCollide = false
+                })
+
+                if HumanoidRootPartPosition2.Y + 1 < HumanoidRootPart.Position.Y then
+                    break
+                else
+                    v85 = v86
+                end
+            end
+
+            local v87 = false
+
+            if BodyVelocity.Velocity.Magnitude < 3 then
+                v87 = true
+            elseif not v85 or v6 == false then
+                v87 = true
+            elseif not _G.CharacterStates.AutoRotate or (HumanoidRootPartPosition - HumanoidRootPart.Position).Magnitude < math.min(v81, 1) * 0.25 or _G.CharacterStates.NoSlide then
+                v87 = true
+            elseif HumanoidRootPartPosition.Y - HumanoidRootPart.Position.Y > 0.25 then
+                local v88 = (HumanoidRootPartPosition.Y - HumanoidRootPart.Position.Y) * 15
+                local v89 = BodyVelocity.Velocity * v88
+                local v91 = v89.Unit * math.min(v89.Magnitude, math.min(v81, 1) * 20)
+
+                if BodyVelocity.Velocity.Magnitude < v91.Magnitude then
+                    BodyVelocity.Velocity = v91
+                end
+            end
+
+            if v87 then
+                break
+            end
+
+            HumanoidRootPartPosition = HumanoidRootPart.Position
+        end
+
+        v84:Stop()
+        Sounds.SlideLoop:Stop()
+        clone.Smoke.Enabled = false
+        Debris:AddItem(clone, 2)
+        track:Stop(0.25)
+        BodyVelocity:Destroy()
+
+        if v77 then
+            Events.Player.GearAbility:FireServer("Slide", false)
+        end
+
+        StartJumpCooldown()
+        v2:SetAttribute("Sliding", false)
+        v6 = false
+        task.delay(0.5, function() -- line: 914
+            -- upvalues: v75 (ref), v76 (ref)
+            v75 = false
+            task.wait(1)
+            v76 = false
+        end)
+    end
+end
+
+local t7 = {
+    "Cash",
+    "Bank",
+    "Valuables",
+    "Bounty"
+}
+local Stats = Parent:WaitForChild("Minimap"):WaitForChild("Stats")
+
+local function UpdateCurrency(p35, p36) -- line: 929
+    -- upvalues: FormatNumber (copy), TweenService (copy), v15 (copy), v19 (copy), Stats (copy)
+    local v92 = false
+    local v93 = false
+    local v94 = false
+    local v95 = false
+    local v96 = false
+
+    if p35 then
+        v92 = true
+    end
+
+    if v92 and p36 then
+        v93 = true
+    end
+
+    v92 = false
+
+    local v97
+
+    if v93 then
+        v97 = Stats:FindFirstChild(p35)
+
+        if v97 then
+            v92 = true
         end
     end
 
-    applyNoclipState(isNoclipActive())
+    v93 = false
+
+    local v98, v99
+
+    if v92 then
+        v98 = v97:GetAttribute("LastValue") or 0
+        v99 = math.abs(p36 - v98)
+
+        if v97:GetAttribute("LastValue") then
+            v93 = true
+        else
+            v94 = true
+        end
+    end
+
+    v92 = false
+
+    if v93 then
+        if v97:FindFirstChild("AddedText") then
+            v92 = true
+        else
+            v94 = true
+        end
+    end
+
+    v93 = false
+
+    if v92 then
+        if v98 < p36 then
+            v95 = true
+        else
+            v93 = true
+        end
+    end
+
+    v92 = false
+
+    if v93 then
+        if p36 < v98 then
+            v95 = true
+        else
+            v94 = true
+        end
+    end
+
+    v93 = false
+
+    if v95 then
+        TweenService:Create(v97.AddedText, v15, {
+            TextTransparency = 0
+        }):Play()
+        TweenService:Create(v97.ValueText, v19, {
+            TextTransparency = 1
+        }):Play()
+        TweenService:Create(v97.FullValueText, v19, {
+            TextTransparency = 1
+        }):Play()
+
+        if v97.AddedText:GetAttribute("DefaultColor") then
+            v92 = true
+        else
+            v93 = true
+        end
+    end
+
+    v95 = false
+
+    if v93 then
+        v92 = true
+        v97.AddedText:SetAttribute("DefaultColor", v97.AddedText.TextColor3)
+    end
+
+    v93 = false
+
+    if v92 then
+        if v98 < p36 then
+            v95 = true
+        else
+            v93 = true
+        end
+    end
+
+    v92 = false
+
+    if v93 then
+        if p36 < v98 then
+            v92 = true
+        else
+            v96 = true
+        end
+    end
+
+    if v92 then
+        v97.AddedText.TextColor3 = Color3.fromRGB(255, 155, 155)
+        v96 = true
+        v97.AddedText.Text = "-$" .. FormatNumber.Separate(v99)
+    end
+
+    if v95 then
+        v97.AddedText.TextColor3 = v97.AddedText:GetAttribute("DefaultColor")
+        v96 = true
+        v97.AddedText.Text = "+$" .. FormatNumber.Separate(v99)
+    end
+
+    if v96 then
+        local delay = task.delay
+        local v101 = v97
+
+        v94 = true
+        delay(1, function() -- line: 961
+            -- upvalues: v101 (copy), TweenService (copy), v15 (copy), v19 (copy)
+            TweenService:Create(v101.AddedText, v15, {
+                TextTransparency = 1
+            }):Play()
+            TweenService:Create(v101.ValueText, v19, {
+                TextTransparency = 0
+            }):Play()
+            TweenService:Create(v101.FullValueText, v19, {
+                TextTransparency = 1
+            }):Play()
+        end)
+    end
+
+    if not v94 then
+        return
+    end
+
+    v97.FullValueText.Text = "$" .. FormatNumber.Separate(p36)
+    v97.ValueText.Text = "$" .. FormatNumber.Abbreviate(p36)
+    v97:SetAttribute("LastValue", p36)
+end
+
+for _, v102 in pairs(t7) do
+    UpdateCurrency(v102, v3:GetAttribute(v102))
+
+    local v103 = Stats:FindFirstChild(v102)
+
+    if v103 then
+        v103.MouseEnter:Connect(function() -- line: 983
+            -- upvalues: TweenService (copy), v19 (copy), v103 (copy)
+            TweenService:Create(v103.ValueText, v19, {
+                TextTransparency = 1
+            }):Play()
+            TweenService:Create(v103.FullValueText, v19, {
+                TextTransparency = 0
+            }):Play()
+
+            if v103:FindFirstChild("AddedText") then
+                TweenService:Create(v103.AddedText, v19, {
+                    TextTransparency = 1
+                }):Play()
+            end
+        end)
+        v103.MouseLeave:Connect(function() -- line: 989
+            -- upvalues: TweenService (copy), v19 (copy), v103 (copy)
+            TweenService:Create(v103.ValueText, v19, {
+                TextTransparency = 0
+            }):Play()
+            TweenService:Create(v103.FullValueText, v19, {
+                TextTransparency = 1
+            }):Play()
+
+            if v103:FindFirstChild("AddedText") then
+                TweenService:Create(v103.AddedText, v19, {
+                    TextTransparency = 1
+                }):Play()
+            end
+        end)
+    end
+end
+
+Stats:WaitForChild("Cash"):WaitForChild("DropCash").MouseButton1Click:Connect(function() -- line: 1000
+    -- upvalues: Players (copy), ReplicatedStorage (copy), v3 (copy), Events (copy)
+    local CASH_DROP_RANGE = Players:GetAttribute("CASH_DROP_RANGE")
+
+    if v3:GetAttribute("Cash") < 1 then
+        ReplicatedStorage.Notify:Fire("Not enough cash to drop", "Warning")
+    else
+        local v104 = ReplicatedStorage.Prompt:Invoke("DROPPING CASH", "How much cash would you like to drop?", NumberRange.new(CASH_DROP_RANGE.Min, (math.clamp(v3:GetAttribute("Cash"), CASH_DROP_RANGE.Min, CASH_DROP_RANGE.Max))))
+
+        if v104 then
+            Events.Player.DropMoney:FireServer(v104)
+        end
+    end
 end)
 
--- ======================================================
--- [[ INVISIBLE ]]
--- ======================================================
-local invConn = nil
-local backupTransparency = {}
-local function stopInvisibleLogic()
-    if invConn then invConn:Disconnect(); invConn = nil end
-    local character = LocalPlayer.Character
-    if character then
-        for _, part in ipairs(character:GetDescendants()) do
-            if (part:IsA("BasePart") or part:IsA("Decal")) and backupTransparency[part] then
-                part.Transparency = backupTransparency[part]
+local LevelFrame = Parent:WaitForChild("LevelFrame")
+local Level = LevelFrame:WaitForChild("Level")
+local LevelUp = LevelFrame:WaitForChild("LevelUp")
+local MaxLevel = LevelFrame:WaitForChild("MaxLevel")
+local XpFrame = LevelFrame:WaitForChild("XpFrame")
+
+local function XpSoundsOn() -- line: 1020
+    -- upvalues: LevelFrame (copy)
+    return LevelFrame.Visible
+end
+
+local v105 = TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+local v106 = TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.In)
+local v107 = TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.In)
+local v108 = true
+local n7 = 0
+local n8 = 0
+local v109 = false
+local v110 = false
+local n9 = 0
+local t = require(script.t)
+
+script.t:Destroy()
+
+local function UpdateLevel(p37, p38, p39) -- line: 1043
+    -- upvalues: MAX_LEVEL (copy), XP_MODIFIER (copy), START_XP (copy), Sounds (copy), v3 (copy), TweenService (copy), LevelFrame (copy), Level (copy), MaxLevel (copy), v105 (copy), v106 (copy), v107 (copy), v108 (ref), n7 (ref), n8 (ref), v109 (ref), v110 (ref)
+    local v112 = math.floor(START_XP * XP_MODIFIER ^ p37)
+    local v113 = math.floor(p38)
+
+    Level.LevelBox.LevelText.Text = p37
+    Level.XpBar.XpText.Text = v113 .. "/" .. v112 .. " XP"
+    TweenService:Create(Level.XpBar.CountingBar, v105, {
+        Size = UDim2.new(v113 / v112, 0, 1, 0)
+    }):Play()
+    n8 = p37
+
+    if n7 < v113 then
+        n7 = v113
+
+        if not v109 then
+            v109 = true
+
+            local n10 = 1
+
+            while task.wait(0.1) do
+                if v113 < n7 then
+                    v113 = n7
+                    n10 = 1
+                end
+
+                local v114, v115
+
+                if p37 == n8 then
+                    v114 = n10 - 0.1
+                    v115 = v114 <= 0 and not v110
+                else
+                    v115 = true
+                end
+
+                if v115 then
+                    break
+                end
+
+                n10 = v114
+            end
+
+            if v108 or not LevelFrame.Visible then
+                v108 = false
+            else
+                Sounds.XpAdd:Play()
+                Sounds.XpCount:Play()
+            end
+
+            v112 = math.floor(START_XP * XP_MODIFIER ^ v3:GetAttribute("Level"))
+            n7 = v3:GetAttribute("Xp")
+            TweenService:Create(Level.XpBar.Bar, v107, {
+                Size = UDim2.new(n7 / v112, 0, 1, 0)
+            }):Play()
+            TweenService:Create(Level.XpBar.XpText.Bar, v107, {
+                Offset = Vector2.new(n7 / v112, 0)
+            }):Play()
+            v109 = false
+        end
+    else
+        n7 = v113
+    end
+
+    if p39 then
+        TweenService:Create(Level.XpBar.Bar, v106, {
+            Size = UDim2.new(n7 / v112, 0, 1, 0)
+        }):Play()
+        TweenService:Create(Level.XpBar.XpText.Bar, v106, {
+            Offset = Vector2.new(n7 / v112, 0)
+        }):Play()
+    end
+
+    if MAX_LEVEL <= p37 then
+        Level.Visible = false
+        MaxLevel.Visible = true
+    end
+end
+
+UpdateLevel(v3:GetAttribute("Level"), v3:GetAttribute("Xp"), true)
+MaxLevel.LevelBox.TextLabel.Text = MAX_LEVEL
+
+local function AddXpFrame(p40, p41, p42) -- line: 1112
+    -- upvalues: TweenService (copy), XpFrame (copy), v105 (copy)
+    local Children = XpFrame.XpList:GetChildren()
+
+    if #Children > 4 then
+        for v117, v118 in pairs(Children) do
+            if v118.Name == "Xp" then
+                table.remove(Children, v117)
+                v118:Destroy()
+            end
+
+            if #Children <= 4 then
+                break
             end
         end
     end
-    backupTransparency = {}
-    applyNoclipState(isNoclipActive())
-end
-local function startInvisibleLogic()
-    local character = LocalPlayer.Character
-    local root = character and character:FindFirstChild("HumanoidRootPart")
-    local hum  = character and character:FindFirstChildOfClass("Humanoid")
-    if not root or not hum then return end
-    for _, part in ipairs(character:GetDescendants()) do
-        if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
-            backupTransparency[part] = part.Transparency; part.Transparency = 0.5
-        elseif part:IsA("Decal") then
-            backupTransparency[part] = part.Transparency; part.Transparency = 0.5
-        end
+
+    local clone = script.Frames.Xp:Clone()
+
+    clone.Title.Text = p41
+
+    local Amount = clone.Amount
+
+    if typeof(p40) == "string" then
+        Amount.Text = p40
+    else
+        Amount.Text = "+" .. p40 .. " XP"
     end
-    invConn = RunService.RenderStepped:Connect(function()
-        if not Settings.InvisibleEnabled then stopInvisibleLogic() return end
+
+    if p42 then
+        clone.Shine.ImageColor3 = p42
+        clone.Title.TextColor3 = p42
+        clone.Amount.TextColor3 = p42
+    end
+
+    clone.Parent = XpFrame.XpList
+    TweenService:Create(clone.Shine, v105, {
+        ImageTransparency = 0
+    }):Play()
+    TweenService:Create(clone.Title, v105, {
+        TextTransparency = 0.15
+    }):Play()
+    TweenService:Create(clone.Amount, v105, {
+        TextTransparency = 0.15
+    }):Play()
+    task.delay(0.1, function() -- line: 1144
+        -- upvalues: clone (copy), TweenService (copy), v105 (copy)
+        if clone and clone:FindFirstChild("Shine") then
+            TweenService:Create(clone.Shine, v105, {
+                ImageTransparency = 0.9
+            }):Play()
+        end
     end)
-    applyNoclipState(isNoclipActive())
-end
-local function updateInvisibleState(forceState)
-    Settings.InvisibleEnabled = forceState
-    if Settings.InvisibleEnabled then startInvisibleLogic() else stopInvisibleLogic() end
 end
 
-local function onSpeedToggle(v)
-    Settings.SpeedEnabled = v
-    if not v then
-        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-        if hum then hum.WalkSpeed = 16 end
+local function CleanupXpFrames() -- line: 1150
+    -- upvalues: TweenService (copy), XpFrame (copy), v105 (copy)
+    for _, child in pairs(XpFrame.XpList:GetChildren()) do
+        if child.Name == "Xp" then
+            TweenService:Create(child, v105, {
+                Size = UDim2.new(1, 0, 0, 0)
+            }):Play()
+            TweenService:Create(child.Shine, v105, {
+                ImageTransparency = 1
+            }):Play()
+            TweenService:Create(child.Title, v105, {
+                TextTransparency = 1
+            }):Play()
+            TweenService:Create(child.Amount, v105, {
+                TextTransparency = 1
+            }):Play()
+            task.delay(0.5, function() -- line: 1159
+                -- upvalues: child (copy)
+                child:Destroy()
+            end)
+        end
     end
 end
-local function onJumpToggle(v)
-    Settings.JumpBoostEnabled = v
-    if not v then
-        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-        if hum then hum.UseJumpPower = false; hum.JumpPower = 50 end
+
+local function LevelUp2(p43, p44) -- line: 1166
+    -- upvalues: LEVEL_UP_CASH_MODIFIER (copy), ReplicatedStorage (copy), Sounds (copy), ItemDatabase (copy), FormatNumber (copy), LevelFrame (copy), Level (copy), LevelUp (copy), MaxLevel (copy), XpFrame (copy), t (copy), UpdateLevel (copy)
+    UpdateLevel(p43, p44, true)
+
+    if LevelFrame.Visible then
+        Sounds.Level:Play()
     end
+
+    LevelUp.LevelLabel.Text = p43
+    LevelUp.MoneyLabel.Text = "+$" .. FormatNumber.Separate(p43 * LEVEL_UP_CASH_MODIFIER)
+
+    for _, child in pairs(LevelUp.UnlockedFrame:GetChildren()) do
+        if child:IsA("Frame") then
+            child:Destroy()
+        end
+    end
+
+    local v119 = false
+
+    for v120, v121 in pairs(ItemDatabase) do
+        if v121.Requirements.Level == p43 and v121.Price.Buy then
+            local clone = script.Frames.UnlockedItem:Clone()
+
+            clone.TextLabel.Text = v120:upper()
+            clone.ItemIcon.Image = v121.Icon or ItemDatabase.Default.Icon
+            v119 = true
+            clone.Parent = LevelUp.UnlockedFrame
+        end
+    end
+
+    if ReplicatedStorage:GetAttribute("NoLevelUpRewards") then
+        LevelUp.TextLabel.Position = UDim2.new(0.667, 0, 0.3, 0)
+        v119 = false
+        LevelUp.MoneyLabel.Text = ""
+    else
+        LevelUp.TextLabel.Position = UDim2.new(0.667, 0, 0.086, 0)
+    end
+
+    t.Level(LevelUp, Level, MaxLevel, XpFrame, v119)
 end
 
-UserInputService.JumpRequest:Connect(function()
-    if Settings.InfJumpEnabled then
-        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-        if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
-    end
-end)
+local PlaybackSpeed = Sounds.Xp.PlaybackSpeed
 
-RunService.RenderStepped:Connect(function()
-    local character = LocalPlayer.Character
-    local hum = character and character:FindFirstChildOfClass("Humanoid")
-    if hum then
-        if Settings.SpeedEnabled    then hum.WalkSpeed = Settings.SpeedValue end
-        if Settings.JumpBoostEnabled then hum.JumpPower = Settings.JumpPowerValue; hum.UseJumpPower = true end
-    end
-end)
+Events.Player.Xp.OnClientEvent:Connect(function(p45, p46, p47, p48) -- line: 1208
+    -- upvalues: Sounds (copy), MedalClipper (copy), TweenService (copy), LevelFrame (copy), XpFrame (copy), v105 (copy), v110 (ref), n9 (ref), AddXpFrame (copy), CleanupXpFrames (copy), PlaybackSpeed (copy)
+    AddXpFrame(p46, p45, p47)
+    Sounds.Xp.PlaybackSpeed = PlaybackSpeed * (0.9 + math.random() * 0.2)
 
-LocalPlayer.CharacterAdded:Connect(function(ch)
-    Settings.FlyEnabled = false; Settings.FreecamEnabled = false
-    flyBv = nil; flyBg = nil; tempNoclipActive = false
-    origCanCollide = {}
-    noclipWasActive = false
-    local h = ch:WaitForChild("Humanoid", 5)
-    if h then h.PlatformStand = false end
-end)
-
--- ======================================================
--- [[ INFINITE STAMINA ]]
--- ======================================================
-local infJumpConn = nil
-
-local function startInfStamina()
-    Settings.InfStaminaEnabled = true
-    showNotification("Бесконечный бег включен", true)
-
-    local charHandler = LocalPlayer:FindFirstChild("PlayerScripts")
-        and LocalPlayer.PlayerScripts:FindFirstChild("CharacterHandler")
-    if charHandler then
-        charHandler.Disabled = true
-        local realism = charHandler:FindFirstChild("Realism")
-        if realism then realism.Disabled = true end
+    if LevelFrame.Visible then
+        Sounds.Xp:Play()
     end
 
-    if infJumpConn then infJumpConn:Disconnect() end
-    infJumpConn = RunService.Heartbeat:Connect(function()
-        if not Settings.InfStaminaEnabled then return end
-        local char = LocalPlayer.Character
-        if char then
-            local hum = char:FindFirstChildOfClass("Humanoid")
-            if hum and hum:GetState() == Enum.HumanoidStateType.RunningNoPhysics then
-                hum:ChangeState(Enum.HumanoidStateType.Running)
+    local v122 = if typeof(p46) == "number" then p46 else 0
+
+    if p48 == "PlayerKill" then
+        MedalClipper:TriggerClip("KZ_player_kill", "Recorded kill in Killzone", {
+            duration = 30,
+            captureDelayMs = 5000
+        })
+    elseif p48 == "PlayerAssist" then
+        MedalClipper:TriggerClip("KZ_player_assist", "Recorded assist in Killzone", {
+            duration = 30,
+            captureDelayMs = 5000
+        })
+    end
+
+    if LevelFrame.Visible then
+        if p47 == Color3.fromRGB(255, 55, 55) then
+            Sounds.KillFeed.Kill:Play()
+            Sounds.KillFeed.Kill2:Play()
+            Sounds.KillFeed.Killed:Play()
+        elseif p47 == Color3.fromRGB(255, 174, 61) then
+            Sounds.KillFeed.Kill:Play()
+            Sounds.KillFeed.Kill2:Play()
+            Sounds.KillFeed.Assisted:Play()
+        end
+    end
+
+    if v110 then
+        n9 += v122
+    else
+        v110 = true
+        TweenService:Create(XpFrame.Total.Shine, v105, {
+            ImageTransparency = 0
+        }):Play()
+        TweenService:Create(XpFrame.Total.Title, v105, {
+            TextTransparency = 0
+        }):Play()
+        TweenService:Create(XpFrame.Total.XpText, v105, {
+            TextTransparency = 0
+        }):Play()
+        task.delay(0.1, function() -- line: 1247
+            -- upvalues: TweenService (copy), XpFrame (copy), v105 (copy)
+            TweenService:Create(XpFrame.Total.Shine, v105, {
+                ImageTransparency = 0.9
+            }):Play()
+        end)
+        n9 = v122
+        XpFrame.Total.XpText.Text = "+" .. n9 .. " XP"
+
+        local n11 = 3
+        local v123 = n9
+
+        while task.wait(0.1) do
+            XpFrame.Total.XpText.Text = "+" .. n9 .. " XP"
+
+            if v123 < n9 then
+                n11 = 3
+                v123 = n9
+            end
+
+            n11 -= 0.1
+
+            if n11 <= 0 then
+                break
             end
         end
-    end)
+
+        TweenService:Create(XpFrame.Total.Shine, v105, {
+            ImageTransparency = 1
+        }):Play()
+        TweenService:Create(XpFrame.Total.Title, v105, {
+            TextTransparency = 1
+        }):Play()
+        TweenService:Create(XpFrame.Total.XpText, v105, {
+            TextTransparency = 1
+        }):Play()
+        CleanupXpFrames()
+        v110 = false
+    end
+end)
+
+local Hunger = LimbStatus:WaitForChild("Extra"):WaitForChild("Hunger")
+local Thirst = LimbStatus:WaitForChild("Extra"):WaitForChild("Thirst")
+
+LimbStatus = {
+    Hunger = Color3.fromRGB(255, 174, 61),
+    Thirst = Color3.fromRGB(71, 145, 255),
+    Critical = Color3.fromRGB(255, 55, 55)
+}
+
+local function UpdateNourishment(p49, p50) -- line: 1298
+    -- upvalues: clamp (copy), TweenService (copy), v15 (copy), Hunger (copy), Thirst (copy)
+    local v125 = UDim2.new(1, 0, clamp(p49 / 100, 0, 1), 0)
+
+    TweenService:Create(Hunger.Bar, v15, {
+        Size = v125
+    }):Play()
+
+    local v127 = UDim2.new(1, 0, clamp(p50 / 100, 0, 1), 0)
+
+    TweenService:Create(Thirst.Bar, v15, {
+        Size = v127
+    }):Play()
 end
 
-local function stopInfStamina()
-    Settings.InfStaminaEnabled = false
-    showNotification("Бесконечный бег выключен", false)
+local Hunger2 = v3:GetAttribute("Hunger")
+local t8 = {}
 
-    if infJumpConn then infJumpConn:Disconnect(); infJumpConn = nil end
+UpdateNourishment(Hunger2, v3:GetAttribute("Thirst"))
 
-    local charHandler = LocalPlayer:FindFirstChild("PlayerScripts")
-        and LocalPlayer.PlayerScripts:FindFirstChild("CharacterHandler")
-    if charHandler then
-        charHandler.Disabled = false
-        local realism = charHandler:FindFirstChild("Realism")
-        if realism then realism.Disabled = false end
+local n12 = 0
+
+local function TweenHipHeight(p51) -- line: 1314
+    -- upvalues: Humanoid (copy), TweenService (copy), v16 (copy), n12 (ref)
+    if n12 ~= p51 then
+        n12 = p51
+        TweenService:Create(Humanoid, v16, {
+            HipHeight = p51
+        }):Play()
     end
 end
 
-LocalPlayer.CharacterAdded:Connect(function()
-    task.wait(2)
-    if Settings.InfStaminaEnabled then startInfStamina() end
+TweenInfo.new(0.75, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+
+local Blood = workspace:WaitForChild("Debris"):WaitForChild("Blood")
+
+Blood:ClearAllChildren()
+
+local t9 = {
+    "rbxassetid://10545730058",
+    "rbxassetid://10545730466",
+    "rbxassetid://10545729090",
+    "rbxassetid://10545729411",
+    "rbxassetid://10545643017",
+    "rbxassetid://10545741009",
+    "rbxassetid://10545729090",
+    "rbxassetid://10545729411",
+    "rbxassetid://10545643017",
+    "rbxassetid://10545741009"
+}
+
+local function MakeBlood(p52, p53, p54, p55, p56) -- line: 1329
+    -- upvalues: Debris (copy), ReplicatedStorage (copy), Raycast (copy), WorldToGui (copy), BloodEffects (copy), ReducedEffects (copy), Blood (copy), t9 (copy)
+    local v128 = _G.Settings and ReducedEffects.GetVideo("Max_blood")
+
+    if v128 and v128 <= #Blood:GetChildren() then
+        return
+    end
+
+    p54 = p54 or 1
+
+    local v130 = "LookVector"
+
+    if p55 then
+        v130 = p55
+    end
+
+    local clone = ReplicatedStorage.BloodStuff.BloodDrop:Clone()
+
+    BloodEffects.Recolor(clone, p56)
+    clone.CollisionGroup = "DontCollideWithPlayers"
+    clone.Position = p52.Position
+    Debris:AddItem(clone, 5)
+    clone.Touched:Connect(function(p57) -- line: 1346
+        -- upvalues: p52 (copy), v130 (ref), clone (copy), Raycast (copy), WorldToGui (copy), t9 (copy)
+        local v131, v132
+
+        if clone.Anchored ~= false or p57.CanCollide ~= true or p57.Anchored ~= true or p57.Transparency == 1 then
+            v132 = true
+        elseif p57:IsA("Part") then
+            v131 = Raycast.CastRay(clone.Position, clone.AssemblyLinearVelocity.Unit * 2, {
+                CanCollide = false
+            }) or Raycast.CastRay(clone.Position, p52[v130] / 2, {
+                CanCollide = false
+            }) or Raycast.CastRay(clone.Position, Vector3.new(0, -5, 0), {
+                CanCollide = false
+            })
+            v132 = false
+        else
+            v132 = true
+        end
+
+        if v132 then
+            return
+        end
+
+        if v131 and v131.Instance.Anchored then
+            local v133 = math.random(200, 225)
+            local v134 = math.random(130, 150)
+
+            WorldToGui:MakeGui(v131.Instance, v131.Position, t9[math.random(#t9)], Color3.fromRGB(v133, v133, v133), math.random(50, 80) / 10, math.random(50, 80) / 10, true, Color3.fromRGB(v134, v134, v134))
+        end
+
+        if clone.Parent then
+            clone.PE:Emit(5)
+            clone.Trail.Enabled = false
+            clone.Anchored = true
+            clone.Transparency = 1
+            task.wait(0.5)
+        end
+
+        clone:Destroy()
+    end)
+    clone.Parent = Blood
+
+    if p53 then
+        clone:ApplyImpulse(Vector3.new(math.random(-10, 10) / 100, math.random(50, 150) / 1000, math.random(-10, 10) / 100) * p54)
+    else
+        clone:ApplyImpulse(p52[v130] * math.random(15, 35) / 100 + Vector3.new(math.random(-10, 10) / 100, math.random(-20, 20) / 100, math.random(-10, 10) / 100) * p54)
+    end
+end
+
+local function HideGore(p58) -- line: 1381
+    -- upvalues: ReducedEffects (copy)
+    if (p58:IsA("ParticleEmitter") or p58:IsA("Trail") or p58:HasTag("GoreLimb")) and p58:IsDescendantOf(workspace) and ReducedEffects.IsMinimalGraphics() then
+        task.defer(p58.Destroy, p58)
+    end
+end
+
+CollectionService:GetInstanceAddedSignal("BloodVFX"):Connect(HideGore)
+CollectionService:GetInstanceAddedSignal("GoreLimb"):Connect(HideGore)
+
+local t10 = {}
+local t11 = {}
+
+local function GiveHurtFeedback(p59) -- line: 1398
+    -- upvalues: Lighting (copy), SoundService (copy), Sounds (copy), UnderScreenEffects (copy), TweenService (copy), v15 (copy), v17 (copy), v18 (copy), v23 (copy)
+    if p59 == "BrokenBone" then
+        UnderScreenEffects.LostLimb.BackgroundTransparency = 0
+        TweenService:Create(UnderScreenEffects.LostLimb, v15, {
+            ImageTransparency = 0.25,
+            BackgroundTransparency = 1
+        }):Play()
+        Sounds.BoneBreak:Play()
+        Lighting.Blur.Size = 54
+        TweenService:Create(Lighting.Blur, v15, {
+            Size = 0
+        }):Play()
+        SoundService.GeneralSoundGroup.Eq.Enabled = true
+        SoundService.GeneralSoundGroup.Eq.HighGain = -30
+        SoundService.GeneralSoundGroup.Eq.MidGain = -5
+        TweenService:Create(SoundService.GeneralSoundGroup.Eq, v18, {
+            HighGain = 0,
+            MidGain = 0,
+            LowGain = 0,
+            Enabled = false
+        }):Play()
+        Sounds.HeartbeatFast:Play()
+        Sounds.HeartbeatFast.Volume = 0.12
+        Lighting.CC2.TintColor = Color3.new(1, 0.5, 0.5)
+        Lighting.CC2.Contrast = 0.5
+        TweenService:Create(Lighting.CC2, v17, {
+            Contrast = 0,
+            TintColor = Color3.new(1, 1, 1)
+        }):Play()
+        TweenService:Create(Sounds.HeartbeatFast, v18, {
+            Volume = 0,
+            Playing = false
+        }):Play()
+        task.delay(0.5, function() -- line: 1423
+            -- upvalues: UnderScreenEffects (copy), TweenService (copy), v18 (copy)
+            TweenService:Create(UnderScreenEffects.LostLimb, v18, {
+                ImageTransparency = 1
+            }):Play()
+        end)
+    elseif p59 == "LimbMissing" then
+        UnderScreenEffects.LostLimb.BackgroundTransparency = 0
+        TweenService:Create(UnderScreenEffects.LostLimb, v23, {
+            ImageTransparency = 0,
+            BackgroundTransparency = 1
+        }):Play()
+        Sounds.BoneBreak:Play()
+        Sounds.Dismember:Play()
+        Lighting.Blur.Size = 54
+        TweenService:Create(Lighting.Blur, v23, {
+            Size = 0
+        }):Play()
+        SoundService.GeneralSoundGroup.Eq.Enabled = true
+        SoundService.GeneralSoundGroup.Eq.HighGain = -30
+        SoundService.GeneralSoundGroup.Eq.MidGain = -5
+        TweenService:Create(SoundService.GeneralSoundGroup.Eq, v18, {
+            HighGain = 0,
+            MidGain = 0,
+            LowGain = 0,
+            Enabled = false
+        }):Play()
+        Sounds.HeartbeatFast:Play()
+        Sounds.HeartbeatFast.Volume = 0.2
+        Lighting.CC2.TintColor = Color3.new(1, 0.35, 0.35)
+        Lighting.CC2.Contrast = 0.5
+        TweenService:Create(Lighting.CC2, v17, {
+            Contrast = 0,
+            TintColor = Color3.new(1, 1, 1)
+        }):Play()
+        TweenService:Create(Sounds.HeartbeatFast, v18, {
+            Volume = 0,
+            Playing = false
+        }):Play()
+        task.delay(0.5, function() -- line: 1451
+            -- upvalues: UnderScreenEffects (copy), TweenService (copy), v18 (copy)
+            TweenService:Create(UnderScreenEffects.LostLimb, v18, {
+                ImageTransparency = 1
+            }):Play()
+        end)
+    end
+end
+
+local v142
+
+Humanoid.Running:Connect(function(p60) -- line: 1463
+    -- upvalues: v142 (ref)
+    v142 = p60
 end)
 
--- ======================================================
--- [[ АИМБОТ / ESP / ТЕЛЕПОРТ ]]
--- ======================================================
-local function getClosestPlayer()
-    local closest, shortest = nil, math.huge
-    local mouse = UserInputService:GetMouseLocation()
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= LocalPlayer and player.Character then
-            if Settings.TeamCheckEnabled then
-                local myTeam = LocalPlayer.Team
-                if myTeam and player.Team == myTeam then continue end
-            end
-            local part = player.Character:FindFirstChild(Settings.AimbotTarget)
-                      or player.Character:FindFirstChild("Head")
-            if part then
-                local pos, onScreen = Camera:WorldToViewportPoint(part.Position)
-                if onScreen and pos.Z > 0 then
-                    local d = (Vector2.new(pos.X, pos.Y) - mouse).Magnitude
-                    if d < shortest then closest = player; shortest = d end
+local t12 = {}
+
+task.spawn(function() -- line: 1472
+    -- upvalues: Events (copy), t12 (copy)
+    while task.wait(10) do
+        for _, player in pairs(game.Players:GetPlayers()) do
+            if player.Character and player.Character:FindFirstChild("Head") then
+                if t12[player.Name] and (not t12[player.Name][1] or not t12[player.Name][2] or not t12[player.Name][1].Parent) then
+                    t12[player.Name][2]:Disconnect()
+                    t12[player.Name] = nil
+                end
+
+                if not t12[player.Name] then
+                    t12[player.Name] = {
+                        player.Character.Head,
+                        player.Character.Head:GetPropertyChangedSignal("Size"):Connect(function() -- line: 1481
+                            -- upvalues: Events (copy)
+                            Events.Player.WalkSpeed:FireServer(20)
+                        end)
+                    }
                 end
             end
         end
-    end
-    return closest
-end
 
-local npcHumanoids = {}
-local function trackHumanoid(obj)
-    if obj:IsA("Humanoid") and not Players:GetPlayerFromCharacter(obj.Parent) then
-        npcHumanoids[obj] = true
+        for v143, v144 in pairs(t12) do
+            if not game.Players:FindFirstChild(v143) then
+                v144[2]:Disconnect()
+                t12[v143] = nil
+            end
+        end
     end
-end
-workspace.DescendantAdded:Connect(trackHumanoid)
-workspace.DescendantRemoving:Connect(function(obj)
-    if obj:IsA("Humanoid") then npcHumanoids[obj] = nil end
 end)
-for _, obj in ipairs(workspace:GetDescendants()) do trackHumanoid(obj) end
 
-local function isPartVisible(part, model)
-    local origin = Camera.CFrame.Position
-    local ignore = {LocalPlayer.Character}
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    for _ = 1, 10 do
-        params.FilterDescendantsInstances = ignore
-        local result = workspace:Raycast(origin, part.Position - origin, params)
-        if not result or result.Instance:IsDescendantOf(model) then return true end
-        local hit = result.Instance
-        if hit.Transparency < 0.9 then return false end
-        table.insert(ignore, hit)
+local v145 = TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
+local v146 = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
+local v147, _CFrame
+local CutscenePart = v2:WaitForChild("CutscenePart")
+local NumberValue = Instance.new("NumberValue")
+
+t8[1] = nil
+
+local v148 = RaycastParams.new()
+
+v148.FilterType = Enum.RaycastFilterType.Exclude
+v148.FilterDescendantsInstances = {
+    workspace.Terrain,
+    workspace.Chars,
+    workspace.NPCs
+}
+v148.CollisionGroup = "DontCollideWithPlayers"
+RunService.RenderStepped:Connect(function() -- line: 1517
+    -- upvalues: CurrentCamera (copy), Torso (copy), n2 (ref), n3 (ref), v12 (ref), t1 (copy), v147 (ref), _CFrame (ref), CutscenePart (copy), NumberValue (copy), t8 (copy), v148 (copy)
+    if v12 and not v147 then
+        _CFrame = nil
     end
-    return false
+
+    local _CFrame2 = v147 and v147.CFrame or _CFrame or CutscenePart.CFrame
+
+    if t8[1] then
+        CurrentCamera.CFrame = t8[1]:Lerp(_CFrame2, NumberValue.Value)
+    else
+        CurrentCamera.CFrame = CurrentCamera.CFrame:Lerp(_CFrame2, NumberValue.Value)
+    end
+
+    if v12 and not v147 then
+        local v149 = workspace:Blockcast(CFrame.new(Torso.Position, CurrentCamera.CFrame.Position) * CFrame.new(0, 0, 3), Vector3.new(5, 3, 0), CurrentCamera.CFrame.Position - Torso.Position, v148)
+
+        if v149 and v149.Instance:IsA("BasePart") then
+            v149.Instance.LocalTransparencyModifier = 0.8
+
+            local FilterDescendantsInstances = v148.FilterDescendantsInstances
+
+            table.insert(FilterDescendantsInstances, v149.Instance)
+            v148.FilterDescendantsInstances = FilterDescendantsInstances
+        end
+    end
+
+    if n2 >= 0.01 then
+        local v150 = tick() * 1.25
+        local v151 = math.sin(v150)
+        local v152 = math.cos(v150)
+        local v153 = math.sin(v150)
+        local v154 = CFrame.new(v151 / 8, v152 / 6, v153 / 8) * CFrame.Angles(0, 0, v153 / 35)
+        local v155 = tick() * 10
+        local v156 = math.sin(v155)
+        local v157 = math.cos(v155)
+        local v158 = math.sin(v155)
+        local v159 = v154 * (CFrame.new(v156 / 24, v157 / 28, v158 / 24) * CFrame.Angles(0, 0, v158 / 100))
+
+        CurrentCamera.CFrame *= CFrame.new():Lerp(v159, n2)
+    end
+
+    local v160 = n2
+
+    n2 = v160 + (n3 - v160) * 0.01
+
+    for _, v161 in pairs(t1) do
+        local v162 = CurrentCamera.CFrame * CFrame.Angles(0, 0, v161.Tilt.Position) * CFrame.Angles(0, 0, v161.Offset.Position.X / 5) * CFrame.new(v161.Offset.Position)
+
+        if v162 == v162 then
+            CurrentCamera.CFrame = v162
+        end
+    end
+end)
+
+local function UpdateCamPartState(p61) -- line: 1565
+    -- upvalues: CurrentCamera (copy), v12 (ref), Parent (copy), TweenService (copy), ToggleCinematicMode (copy), v145 (copy), v146 (copy), NumberValue (copy), t8 (copy), v148 (copy)
+    if not p61 or v12 then
+        if not p61 and v12 then
+            v12 = false
+            ToggleCinematicMode(true, true)
+            Parent.Parent.Cutscene.Enabled = false
+            t8[1] = nil
+            TweenService:Create(NumberValue, v146, {
+                Value = 0
+            }):Play()
+
+            local FilterDescendantsInstances = v148.FilterDescendantsInstances
+
+            for _, v163 in pairs(FilterDescendantsInstances) do
+                if v163 and v163:IsA("BasePart") then
+                    v163.LocalTransparencyModifier = 0
+                end
+            end
+
+            v148.FilterDescendantsInstances = { workspace.Terrain }
+        end
+    else
+        v12 = true
+        t8[1] = CurrentCamera.CFrame
+        TweenService:Create(NumberValue, v145, {
+            Value = 1
+        }):Play()
+        ToggleCinematicMode(false, true)
+        Parent.Parent.Cutscene.Enabled = true
+    end
 end
 
-local function getVisibleNPCPart(model)
-    local names = {Settings.AimbotTarget, "Head", "HumanoidRootPart"}
-    for _, name in ipairs(names) do
-        local part = model:FindFirstChild(name)
-        if part and part:IsA("BasePart") and isPartVisible(part, model) then return part end
+Events:WaitForChild("Player"):WaitForChild("SetCutscenePart").OnClientEvent:Connect(function(p62) -- line: 1596
+    -- upvalues: CurrentCamera (copy), v12 (ref), Parent (copy), TweenService (copy), ToggleCinematicMode (copy), v145 (copy), v147 (ref), _CFrame (ref), NumberValue (copy), t8 (copy), UpdateCamPartState (copy)
+    if not p62 and v147 then
+        _CFrame = v147.CFrame
     end
-    local primary = model.PrimaryPart
-    if primary and isPartVisible(primary, model) then return primary end
-    return nil
+
+    v147 = p62
+
+    if p62 then
+        _CFrame = nil
+
+        if not v12 then
+            v12 = true
+            t8[1] = CurrentCamera.CFrame
+            TweenService:Create(NumberValue, v145, {
+                Value = 1
+            }):Play()
+            ToggleCinematicMode(false, true)
+            Parent.Parent.Cutscene.Enabled = true
+        end
+    elseif not (_G.CharacterStates and _G.CharacterStates.PlayingCameraAnim) then
+        UpdateCamPartState(false)
+    end
+end)
+ReplicatedStorage:WaitForChild("Wind").Event:Connect(function(p63) -- line: 1615
+    -- upvalues: n3 (ref)
+    n3 = p63
+end)
+
+local function UpdateStamina(p64) -- line: 1620
+    -- upvalues: ceil (copy), Stamina (copy), TweenService (copy), v15 (copy), v21 (copy)
+    TweenService:Create(Stamina.Bar, v15, {
+        Size = UDim2.new(p64 / 100, 0, 1, 0)
+    }):Play()
+    TweenService:Create(Stamina.Bar2, v21, {
+        Size = UDim2.new(p64 / 100, 0, 1, 0)
+    }):Play()
+    TweenService:Create(Stamina.Amount.Bar, v15, {
+        Offset = Vector2.new(p64 / 100, 0)
+    }):Play()
+    Stamina.Amount.Text = ceil(p64) .. "%"
 end
 
-local function getClosestNPCPart()
-    local closestPart, shortest = nil, math.huge
-    local mouse = UserInputService:GetMouseLocation()
-    for hum in pairs(npcHumanoids) do
-        local model = hum.Parent
-        if model and model:IsA("Model") and hum.Health > 0
-            and model ~= LocalPlayer.Character
-            and not Players:GetPlayerFromCharacter(model) then
-            local part = getVisibleNPCPart(model)
-            if part then
-                local pos, onScreen = Camera:WorldToViewportPoint(part.Position)
-                if onScreen and pos.Z > 0 then
-                    local d = (Vector2.new(pos.X, pos.Y) - mouse).Magnitude
-                    if d < shortest
-                        and (not Settings.NPCRadiusEnabled or d <= Settings.NPCAimRadius) then
-                        closestPart = part; shortest = d
+UpdateStamina(100)
+Events.Player.KB.OnClientEvent:Connect(function(p65, p66) -- line: 1628
+    -- upvalues: v2 (copy)
+    if p65 and p65:IsDescendantOf(v2) and p66 then
+        v2.HumanoidRootPart:ApplyImpulse((p66 + Vector3.new(0, 1, 0)) * 25 * 0.25 * v2.HumanoidRootPart.AssemblyMass)
+    end
+end)
+
+local t13 = {}
+
+local function RemoveProgressBar(p67, p68) -- line: 1637
+    -- upvalues: TweenService (copy), v16 (copy), v19 (copy)
+    if p68 then
+        p67.Flash.BackgroundColor3 = Color3.new(0.8, 0.2, 0.2)
+        p67.TitleText.TextColor3 = Color3.new(0.8, 0.2, 0.2)
+        TweenService:Create(p67.Bar, v19, {
+            Size = p67.Bar.Size
+        }):Play()
+    end
+
+    TweenService:Create(p67.TitleText, v16, {
+        TextTransparency = 1,
+        Position = UDim2.new(0, 0, 0.75, 0)
+    }):Play()
+    TweenService:Create(p67.Flash, v16, {
+        BackgroundTransparency = 0
+    }):Play()
+    task.wait(0.15)
+    TweenService:Create(p67, v16, {
+        Size = UDim2.new(0, 0, 0.17, 0)
+    }):Play()
+    task.wait(0.25)
+    p67:Destroy()
+end
+
+local function MakeProgressBar(p69, p70) -- line: 1655
+    -- upvalues: ProgressBars (copy), TweenService (copy), v16 (copy), t13 (copy), RemoveProgressBar (copy)
+    if p70 then
+        if p69 then
+            if t13[p70] then
+                task.spawn(RemoveProgressBar, t13[p70])
+            end
+
+            local clone = script.Frames.ProgressBar:Clone()
+
+            clone.TitleText.Text = p70:upper()
+            clone.Parent = ProgressBars
+            t13[p70] = clone
+            TweenService:Create(clone, v16, {
+                Size = UDim2.new(0.99, 0, 0.17, 0)
+            }):Play()
+            task.delay(0.15, function() -- line: 1677
+                -- upvalues: p70 (copy), clone (copy), TweenService (copy), v16 (copy), t13 (copy), RemoveProgressBar (copy)
+                if t13[p70] then
+                    TweenService:Create(clone.TitleText, v16, {
+                        TextTransparency = 0.15,
+                        Position = UDim2.new(0, 0, -0.1, 0)
+                    }):Play()
+                    TweenService:Create(clone.Flash, v16, {
+                        BackgroundTransparency = 1
+                    }):Play()
+                else
+                    task.spawn(RemoveProgressBar, clone, true)
+                end
+            end)
+            TweenService:Create(clone.Bar, TweenInfo.new(p69, Enum.EasingStyle.Linear, Enum.EasingDirection.Out), {
+                Size = UDim2.new(1, 0, 1, 0)
+            }):Play()
+            task.wait(p69)
+
+            if clone and clone.Parent then
+                t13[p70] = nil
+                RemoveProgressBar(clone)
+            end
+        elseif t13[p70] then
+            task.spawn(RemoveProgressBar, t13[p70], true)
+            t13[p70] = nil
+        end
+    end
+end
+
+ReplicatedStorage:WaitForChild("Bar").Event:Connect(MakeProgressBar)
+Events.Player.ProgressGui.OnClientEvent:Connect(MakeProgressBar)
+
+local v164 = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local v165 = TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+Events.Player.Popup.OnClientEvent:Connect(function(p71, p72, p73, p74) -- line: 1711
+    -- upvalues: Parent (copy), TweenService (copy), v164 (copy), v165 (copy)
+    if p71 then
+        local v167 = tostring(p74 or p71)
+
+        if Parent.Popups:FindFirstChild(v167) then
+            Parent.Popups[v167]:Destroy()
+        end
+
+        local clone = Parent:WaitForChild("Popup"):Clone()
+
+        clone.Name = v167
+        clone.Parent = Parent.Popups
+        clone.Title.Text = p71:upper()
+        clone.Size = UDim2.new(0, 0, 1, 0)
+        clone.Flash.BackgroundTransparency = 0
+
+        local v168 = p73 or Color3.fromRGB(101, 255, 84)
+
+        clone.Flash.BackgroundColor3 = v168
+        clone.Edge.ImageColor3 = v168
+        clone.Edge2.ImageColor3 = v168
+        clone.Shine.ImageColor3 = v168
+        clone.Title.TextColor3 = v168
+        TweenService:Create(clone, v165, {
+            Visible = true,
+            Size = UDim2.new(1, 0, 1, 0)
+        }):Play()
+        TweenService:Create(clone.Flash, v164, {
+            BackgroundTransparency = 1
+        }):Play()
+
+        if p72 then
+            task.wait(p72)
+
+            if clone.Parent then
+                TweenService:Create(clone, v165, {
+                    Visible = false,
+                    Size = UDim2.new(0, 0, 1, 0)
+                }):Play()
+                TweenService:Create(clone.Flash, v165, {
+                    BackgroundTransparency = 0
+                }):Play()
+                task.wait(v165.Time)
+                clone:Destroy()
+            end
+        end
+    elseif p74 ~= nil then
+        local v169 = Parent.Popups:FindFirstChild((tostring(p74)))
+
+        if v169 then
+            v169:Destroy()
+        end
+    else
+        for _, child in pairs(Parent.Popups:GetChildren()) do
+            if child:IsA("Frame") then
+                child:Destroy()
+            end
+        end
+    end
+end)
+Humanoid.StateChanged:Connect(function(p75, p76) -- line: 1761
+    -- upvalues: v2 (copy), HumanoidRootPart (copy), v7 (ref), v14 (ref), n6 (ref)
+    if p76 == Enum.HumanoidStateType.Freefall or p76 == Enum.HumanoidStateType.Jumping then
+        v2:SetAttribute("Falling", true)
+        v7 = false
+        n6 = HumanoidRootPart.Position.Y
+    elseif p76 == Enum.HumanoidStateType.Landed then
+        if math.abs(HumanoidRootPart.Position.Y - n6) >= 1 then
+        end
+
+        v2:SetAttribute("Falling", false)
+        v7 = false
+    elseif p76 == Enum.HumanoidStateType.Climbing then
+        v2:SetAttribute("Falling", false)
+        v7 = true
+    else
+        v2:SetAttribute("Falling", false)
+        v7 = false
+    end
+
+    if p75 ~= Enum.HumanoidStateType.Jumping and p76 == Enum.HumanoidStateType.Freefall then
+        v14 = tick()
+    end
+end)
+Events.Player.StaminaNeeded.OnClientEvent:Connect(function(p77) -- line: 1793
+    -- upvalues: Stamina (copy), TweenService (copy), v16 (copy)
+    local clone = Stamina.StaminaNeeded:Clone()
+
+    clone.Parent = Stamina
+    clone.Size = UDim2.new(p77 / 100, 0, 1, 0)
+    TweenService:Create(clone, v16, {
+        BackgroundTransparency = 0.5
+    }):Play()
+    task.wait(0.25)
+    TweenService:Create(clone, v16, {
+        BackgroundTransparency = 1
+    }):Play()
+    task.wait(0.25)
+    clone:Destroy()
+end)
+ReplicatedStorage:WaitForChild("UI").Event:Connect(function(_) -- line: 1805
+end)
+ReplicatedStorage:WaitForChild("Blood").Event:Connect(function(p79, p80, p81, p82, p83) -- line: 1811
+    -- upvalues: MakeBlood (copy)
+    for _ = 1, p81 or 1 do
+        MakeBlood(p79, p80, p82, nil, p83)
+    end
+end)
+
+local n13 = 0
+local Animation = Instance.new("Animation")
+
+Animation.AnimationId = "rbxassetid://8258318705"
+
+local track2 = Humanoid:WaitForChild("Animator"):LoadAnimation(Animation)
+
+local function TryDash() -- line: 1826
+    -- upvalues: Debris (copy), ReplicatedStorage (copy), LocalPlayer (copy), v3 (copy), v2 (copy), Humanoid (copy), HumanoidRootPart (copy), Events (copy), Shared (copy), v6 (ref), v69 (ref), StartJumpCooldown (copy), track2 (copy)
+    local Stamina = v3:GetAttribute("Stamina")
+    local v171 = v2:GetAttribute("CombatRollCooldownUntil") or 0
+    local v172 = Shared.GetRollScale(LocalPlayer)
+    local v173 = Humanoid.MoveDirection.Magnitude < 0.1
+
+    if not v69
+        or v6
+        or v2:GetAttribute("Sliding")
+        or not (Stamina >= 10)
+        or v173 and _G.CharacterStates.E
+        or v2:GetAttribute("CombatRollDirection")
+        or not (v171 <= workspace:GetServerTimeNow())
+        or _G.CharacterStates.Aiming
+        or not (v172 > 0)
+        or _G.CharacterStates.Downed
+        or _G.CharacterStates.Stunned
+        or _G.CharacterStates.Carrying
+        or _G.CharacterStates.PlayingActionCutscene
+        or _G.CharacterStates.NoCombatRoll
+        or ReplicatedStorage:GetAttribute("GameModeLogic") == "Main" and v2:GetAttribute("Reloading")
+        or Humanoid.Health <= 0
+        or Humanoid:GetAttribute("Died")
+        or v2:GetAttribute("Died")
+        or v2:GetAttribute("Downed")
+        or v2:GetAttribute("Ragdolled")
+        or v2:GetAttribute("Stunned")
+        or v2:GetAttribute("PlayingActionCutscene")
+        or HumanoidRootPart.Anchored then
+        return
+    end
+
+    local v174 = (if v173 then HumanoidRootPart.CFrame.LookVector else Humanoid.MoveDirection) * Vector3.new(1, 0, 1)
+
+    if v174.Magnitude < 0.1 then
+        return
+    end
+
+    local Unit = v174.Unit
+
+    StartJumpCooldown()
+    v2:SetAttribute("CombatRollDirection", Unit)
+    task.delay(0.35, function() -- line: 1874
+        -- upvalues: v2 (copy)
+        if v2.Parent then
+            v2:SetAttribute("CombatRollDirection", nil)
+        end
+    end)
+    Events.Player.Dash:FireServer()
+    track2:Play(0.1, nil, 2)
+
+    local clone = ReplicatedStorage.Particles.Dash:Clone()
+
+    clone.Parent = workspace.Debris
+    clone.CFrame = CFrame.new(HumanoidRootPart.Position, HumanoidRootPart.Position + Unit)
+    clone.Dash:Play()
+
+    for _, child in pairs(clone:GetChildren()) do
+        if child:IsA("ParticleEmitter") then
+            child:Emit(child:GetAttribute("EmitCount"))
+        end
+    end
+
+    local v175 = 50 * v172
+    local BodyVelocity = Instance.new("BodyVelocity")
+
+    BodyVelocity.Name = "ServerDashVelocity"
+    BodyVelocity.MaxForce = Vector3.new(15000, 0, 15000)
+    BodyVelocity.Velocity = Unit * v175
+    BodyVelocity.Parent = HumanoidRootPart
+    Debris:AddItem(BodyVelocity, 0.2)
+    task.delay(0.2, function() -- line: 1911
+        -- upvalues: clone (copy)
+        task.wait(1)
+        clone:Destroy()
+    end)
+end
+
+local function HasRollKey() -- line: 1919
+    local v176 = _G.Settings and _G.Settings.Keybinds
+
+    if v176 == nil or v176.Roll == nil then
+        return false
+    end
+
+    return v176.Roll ~= v176.Sprint
+end
+
+InputHandler.RegisterKeybind(nil, "Core_quick_exit", {
+    "Quick_Exit"
+}, false, {
+    "Began"
+}, function() -- line: 1924
+    -- upvalues: ReplicatedStorage (copy)
+    ReplicatedStorage.DA:Fire()
+end)
+InputHandler.RegisterKeybind(nil, "Core_controls_began", {
+    "Sprint",
+    "Crouch"
+}, false, {
+    "Began"
+}, function(_, p85) -- line: 1925
+    -- upvalues: v2 (copy), v6 (ref), v9 (ref), v10 (ref), v11 (ref), Slide (copy), n13 (ref), TryDash (copy)
+    if p85 == "Sprint" then
+        v11 = not (v11 == true and _G.ToggleSprint)
+        v2:SetAttribute("HoldingSprint", v11)
+        v2:SetAttribute("RotateChar", false)
+
+        local elapsed = os.clock()
+
+        if _G.CurrentInputType == "Keyboard" then
+            local v178 = _G.Settings and _G.Settings.Keybinds
+
+            if v178 ~= nil and v178.Roll ~= nil and v178.Roll ~= v178.Sprint then
+                n13 = 0
+
+                return
+            end
+        end
+
+        if elapsed - n13 < 0.35 then
+            n13 = 0
+            TryDash()
+        else
+            n13 = elapsed
+        end
+    elseif p85 == "Crouch" then
+        if v9 == true and _G.ToggleCrouch then
+            v9 = false
+            v6 = false
+        elseif not _G.CharacterStates.NoCrouch then
+            v9 = true
+
+            if v10 == true then
+                Slide()
+            end
+        end
+    end
+end)
+InputHandler.RegisterKeybind(nil, "Core_controls_ended", {
+    "Sprint",
+    "Crouch"
+}, true, {
+    "Ended"
+}, function(_, p87) -- line: 1959
+    -- upvalues: v2 (copy), v5 (ref), v6 (ref), v9 (ref), v11 (ref)
+    if p87 == "Sprint" then
+        if not _G.ToggleSprint then
+            v11 = false
+            v2:SetAttribute("HoldingSprint", false)
+        end
+    elseif p87 == "Crouch" and v5 == false and not _G.ToggleCrouch then
+        v9 = false
+        v6 = false
+    end
+end)
+InputHandler.RegisterKeybind(nil, "Core_roll", {
+    "Roll"
+}, false, {
+    "Began"
+}, function() -- line: 1972
+    -- upvalues: TryDash (copy)
+    local v179 = _G.Settings and _G.Settings.Keybinds
+
+    if v179 ~= nil and v179.Roll ~= nil and v179.Roll ~= v179.Sprint then
+        TryDash()
+    end
+end)
+UserInputService.InputBegan:Connect(function(p88, p89) -- line: 1979
+    -- upvalues: Parent (copy), ToggleCinematicMode (copy)
+    if not p89 and p88.KeyCode == Enum.KeyCode.J then
+        ToggleCinematicMode(not Parent.Enabled)
+    end
+end)
+Events:WaitForChild("Player"):WaitForChild("DisableActions").OnClientEvent:Connect(function(...) -- line: 1985
+    -- upvalues: ReplicatedStorage (copy)
+    ReplicatedStorage.DA:Fire(...)
+end)
+
+local v180 = false
+
+local function JumpRequest() -- line: 1990
+    -- upvalues: Sounds (copy), Humanoid (copy), HumanoidRootPart (copy), Events (copy), v10 (ref), v14 (ref), ShakeCamera (copy), v69 (ref), v70 (ref), v71 (ref), v73 (ref), v180 (ref)
+    if Humanoid:GetState() == Enum.HumanoidStateType.Freefall and v70 and not v71 and not _G.CharacterStates.Parkour and _G.CharacterStates.DoubleJump and not _G.CharacterStates.DoubleJumpCD then
+        v70 = false
+        v71 = true
+        task.delay(2, function() -- line: 1994
+            -- upvalues: v71 (ref)
+            v71 = false
+        end)
+        Events.Player.GearAbility:FireServer("DoubleJump")
+        Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+        ShakeCamera(Vector3.new(0, -10, 5), 2, 3, 0.25)
+        Sounds.Booster:Play()
+    end
+
+    if v14 and Humanoid:GetState() == Enum.HumanoidStateType.Freefall and tick() - v14 <= 0.05 and v69 and not _G.CharacterStates.Parkour then
+        if v10 and _G.CharacterStates.OverWeightCapacity <= 0 then
+            v14 = nil
+            v73 = 0
+            HumanoidRootPart:ApplyImpulse((Humanoid.MoveDirection + Vector3.new(0, 0.25, 0)) * 50)
+            ShakeCamera(Vector3.new(0, -5, 5), 1.5, 2, 0.25)
+            Sounds.CoyoteLeap:Play()
+            v180 = true
+            task.delay(0.5, function() -- line: 2026
+                -- upvalues: v180 (ref)
+                v180 = false
+            end)
+        end
+
+        Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+        v14 = nil
+    end
+end
+
+UserInputService.JumpRequest:Connect(JumpRequest)
+ReplicatedStorage:WaitForChild("RequestJump").Event:Connect(JumpRequest)
+v3.AttributeChanged:Connect(function(p90) -- line: 2038
+    -- upvalues: v3 (copy), FormatNumber (copy), Background (copy), t7 (copy), UpdateCurrency (copy), UpdateLevel (copy), LevelUp2 (copy), UpdateNourishment (copy), UpdateStamina (copy)
+    if p90 == "Level" then
+        LevelUp2(v3:GetAttribute("Level"), v3:GetAttribute("Xp"))
+    elseif p90 == "Xp" then
+        UpdateLevel(v3:GetAttribute("Level"), v3:GetAttribute("Xp"))
+    elseif p90 == "Hunger" or p90 == "Thirst" then
+        UpdateNourishment(v3:GetAttribute("Hunger"), v3:GetAttribute("Thirst"))
+    elseif p90 == "Stamina" then
+        UpdateStamina(v3:GetAttribute("Stamina"))
+    elseif p90 ~= "CombatTimer" and p90 ~= "InDanger" then
+        if table.find(t7, p90) then
+            UpdateCurrency(p90, v3:GetAttribute(p90))
+        end
+    else
+        local CombatTimer = v3:GetAttribute("CombatTimer")
+
+        if CombatTimer > 0 then
+            Background.Combat.Visible = true
+
+            local TextLabel = Background.Combat.TextLabel
+
+            if v3:GetAttribute("InDanger") then
+                TextLabel.Text = "DANGER"
+            else
+                TextLabel.Text = FormatNumber.Time(CombatTimer)
+            end
+        else
+            Background.Combat.Visible = false
+        end
+    end
+end)
+
+local OneWayBarrier = CollectionService:GetTagged("OneWayBarrier")
+
+local function UpdateBarriers() -- line: 2077
+    -- upvalues: HumanoidRootPart (copy), OneWayBarrier (copy)
+    for _, v181 in pairs(OneWayBarrier) do
+        local _CFrame = v181.CFrame
+        local Position = (v181.CFrame * CFrame.new(v181.Size.X / 2, 0, 0)).Position
+
+        v181.CanCollide = _CFrame.RightVector:Dot((HumanoidRootPart.Position - Position).Unit) > 0
+    end
+end
+
+ReplicatedStorage:WaitForChild("ToggledInventory").Event:Connect(function(p91) -- line: 2089
+    -- upvalues: Background (copy), Stamina (copy), Hunger (copy), Thirst (copy)
+    Background.Position = p91 and UDim2.new(0.5, 0, 1, -515) or UDim2.new(0.5, 0, 1, -70)
+    Hunger.TitleText.Visible = p91
+    Thirst.TitleText.Visible = p91
+    Stamina.TitleText.Visible = p91
+end)
+
+local n14 = 0
+local v183
+
+local function result() -- line: 2105
+    -- upvalues: Players (copy), Lighting (copy), ReplicatedStorage (copy), CurrentCamera (copy), Sounds (copy), LocalPlayer (copy), v3 (copy), v2 (copy), Humanoid (copy), HumanoidRootPart (copy), Torso (copy), Events (copy), SI (copy), Highlight (copy), FormatNumber (copy), v4 (ref), v5 (ref), v6 (ref), v7 (ref), v8 (ref), v9 (ref), v10 (ref), v11 (ref), v14 (ref), OverlayGui (copy), Background (copy), Children (copy), UnderScreenEffects (copy), TweenService (copy), v15 (copy), v16 (copy), clone (copy), t2 (copy), GetShakeOcclusionScale (copy), ShakeCamera (copy), PlayAnimation (copy), n4 (ref), v39 (ref), UpdateDowned (copy), Shared2 (copy), JumpCooldown (copy), v73 (ref), n12 (ref), MakeBlood (copy), t10 (copy), t11 (copy), GiveHurtFeedback (copy), v142 (ref), v147 (ref), UpdateCamPartState (copy), v180 (ref), UpdateBarriers (copy), n14 (ref), v183 (ref)
+    while task.wait(0.1) and LocalPlayer.Character == v2 do
+        UpdateBarriers()
+
+        local result, v184, v185, v186
+
+        for _, v187 in pairs(t2) do
+            result = v187:GetAttribute("Range") or NumberRange.new(10, 25)
+            v186 = (v187:GetAttribute("Intensity") or 5) * GetShakeOcclusionScale(v187)
+            v184 = v187:GetAttribute("Scale")
+            v185 = {
+                Position = v187.Position,
+                Min = result.Min,
+                Max = result.Max
+            }
+            pcall(ShakeCamera, v185, v186, v184, v184, nil, true, 2)
+        end
+
+        local RayValue = v2:FindFirstChildWhichIsA("RayValue")
+        local ForceEquip = _G.CharacterStates.ForceEquip
+
+        if _G.CharacterStates.DisableInventory then
+            n4 = 1
+        end
+
+        local v188, ok
+
+        if n4 > 0 then
+            n4 -= 0.1
+
+            if v39 == true then
+                SI:Fire(false, _G.CharacterStates.DisableInventory)
+                v39 = false
+            end
+        elseif v39 == false then
+            SI:Fire(true, _G.CharacterStates.DisableInventory)
+            v39 = true
+
+            if v183 and v183.Parent and not Torso:FindFirstChild("ForceField") then
+                if _G.ReequipItem then
+                    _G.ReequipItem(v183)
+                else
+                    v188 = Events.Items.Equip
+                    ok = v183
+                    v188:FireServer(ok, workspace:GetServerTimeNow(), true)
+                end
+
+                v183 = nil
+            end
+        end
+
+        v188 = _G.CharacterStates.PlayingActionCutscene
+        v188 = v188
+            or _G.CharacterStates.Ragdolled
+            or _G.CharacterStates.Downed
+            or _G.CharacterStates.NT
+            or _G.CharacterStates.E
+            or _G.CharacterStates.CarryingPlayer
+            or HumanoidRootPart and HumanoidRootPart.Anchored and not v2:GetAttribute("Burrowing")
+
+        local v189 = not v2:FindFirstChild("Right Arm")
+
+        if not (not ForceEquip or v188 or v189 or RayValue and RayValue.Name == ForceEquip) then
+            ok = v3.Backpack:FindFirstChild(ForceEquip)
+
+            if ok then
+                Events.Items.Equip:FireServer(ok, true)
+            end
+        end
+
+        if v189 then
+            n4 = 0.25
+
+            if RayValue then
+                Events.Items.Unequip:FireServer()
+            end
+        end
+
+        if v188 then
+            n4 = 0.25
+
+            if RayValue then
+                v183 = RayValue
+
+                if _G.QuickUseHandOff then
+                    result = _G.QuickUseHandOff
+                    ok, result = pcall(result, RayValue)
+
+                    if ok then
+                        v183 = result
+                    end
+                end
+
+                Events.Items.Unequip:FireServer()
+            end
+        end
+
+        if _G.CharacterStates.InFirstPerson then
+            Highlight.Enabled = false
+        else
+            Highlight.Enabled = true
+        end
+
+        n14 += 0.1
+
+        if n14 >= 2 then
+            n14 = 0
+
+            if Lighting:GetAttribute("Season") == "Winter" and not _G.CharacterStates.Aiming then
+                local Smoke = clone:FindFirstChild("Smoke")
+
+                if Smoke then
+                    Smoke.Enabled = true
+                    task.delay(0.5, function() -- line: 2205
+                        -- upvalues: Smoke (copy)
+                        Smoke.Enabled = false
+                    end)
+                end
+            end
+        end
+
+        ok = Torso:FindFirstChild("ForceField")
+
+        if ok then
+            ok = ok:GetAttribute("Duration")
+            Background.Protection.Visible = true
+            Background.Protection.TextLabel.Text = ok and FormatNumber.Time(ok) or "∞"
+        else
+            Background.Protection.Visible = false
+        end
+
+        result = _G.CharacterStates.Crippled
+
+        local Y = if result then _G.CharacterStates.Crippled.Y else nil
+
+        v4 = if not result or not Y then _G.CharacterStates.Endlag or _G.CharacterStates.DashSpeed else Y
+        ok = v2:FindFirstChild("Left Leg")
+
+        local v190 = v2:FindFirstChild("Right Leg")
+
+        ok = not ok or ok:GetAttribute("BrokenBone")
+        v188 = not v190 or v190:GetAttribute("BrokenBone")
+        ForceEquip = v188 or ok
+        UpdateDowned(_G.CharacterStates.Downed and not _G.CharacterStates.Died)
+
+        local Stamina = Shared2.GetScaledStats(_G.CharacterStates)
+
+        result = if Stamina.Walkspeed then 16 * Stamina.Walkspeed else 16
+        v186 = if Stamina.Jumppower then 50 * Stamina.Jumppower else 50
+        v184 = if Stamina.FieldOfView then 0 * Stamina.FieldOfView else 0
+
+        if RayValue and RayValue:GetAttribute("Walkspeed") then
+            result += RayValue:GetAttribute("Walkspeed")
+        end
+
+        Stamina = _G.CharacterStates.OverWeightCapacity
+
+        if Stamina then
+            result -= math.abs(Stamina)
+        end
+
+        if ReplicatedStorage:GetAttribute("NightboundRoundActive") == false then
+            result *= 1.25
+        end
+
+        if _G.CharacterStates.Reviving then
+            v9 = false
+        end
+
+        if _G.CharacterStates.Parkour then
+            v14 = nil
+            v73 = 0
+        end
+
+        if ForceEquip and result > 11 then
+            result = 11
+        end
+
+        local v191 = false
+
+        if ok and v188 then
+            v9 = false
+            result = 5
+            v186 = 40
+            v191 = true
+        end
+
+        if RayValue and RayValue:GetAttribute("Armed") and not RayValue:GetAttribute("NS") and result > 11 then
+            result = 11
+            v191 = true
+        end
+
+        if _G.CharacterStates.Swinging then
+            v191 = true
+        end
+
+        if _G.CharacterStates.AimingMovementSpeed then
+            result *= _G.CharacterStates.AimingMovementSpeed
+            v186 = 30
+            v191 = true
+        end
+
+        local v192, v193
+
+        if _G.CharacterStates.ReloadingMovementSpeed then
+            v193 = not _G.CharacterStates.CanSprintReload or v191
+            v192 = result * (_G.CharacterStates.OverrideReloadingMovementSpeed or _G.CharacterStates.ReloadingMovementSpeed)
+        else
+            v193 = v191
+            v192 = result
+        end
+
+        local v194
+
+        if _G.CharacterStates.GunPreparing then
+            v194 = true
+            v191 = true
+        else
+            v191 = v193
+            v194 = false
+        end
+
+        local v196, v197
+        local v195 = v192
+
+        if _G.CharacterStates.Blocking or _G.CharacterStates.ServerBlocking or _G.CharacterStates.UsingItem then
+            if v192 > 7 then
+                v195 = 7
+            end
+
+            v196 = true
+            v197 = true
+        else
+            v196 = v191
+            v197 = v194
+        end
+
+        local v198 = if _G.CharacterStates.Reloading and not _G.CharacterStates.CanSprintReload or _G.CharacterStates.UsingItem or _G.CharacterStates.Blocking or _G.CharacterStates.Parkour then 0 else v186
+
+        result = if _G.CharacterStates.ES and _G.CharacterStates.ES < v195 then _G.CharacterStates.ES else v195
+
+        if _G.CharacterStates.E then
+            if result > 5 then
+                result = 5
+            end
+
+            v194 = true
+        else
+            v194 = v197
+        end
+
+        if _G.CharacterStates.RestrictedMovement then
+            result = 0
+            v186 = 0
+            v185 = true
+        else
+            v186 = v198
+            v185 = nil
+        end
+
+        if _G.CharacterStates.ZL then
+            v184 = 20
+        end
+
+        if v180 then
+            v184 += 25
+        end
+
+        Stamina = _G.CharacterStates.PlayingCameraAnim
+        UpdateCamPartState(Stamina or v147)
+
+        if not _G.CharacterStates.Aiming and OverlayGui.Enabled then
+            local v200 = if v6 then v184 + 25 else v184
+
+            if not _G.Settings.Gameplay.Walkspeed_affects_FOV or Stamina then
+                TweenService:Create(CurrentCamera, v15, {
+                    FieldOfView = v200 + _G.Settings.Gameplay.FOV
+                }):Play()
+            else
+                TweenService:Create(CurrentCamera, v15, {
+                    FieldOfView = v200 + _G.Settings.Gameplay.FOV + (Humanoid.WalkSpeed - 16) / 1.5
+                }):Play()
+            end
+        end
+
+        if _G.CharacterStates.CutsceneFieldOfView then
+            TweenService:Create(CurrentCamera, v15, {
+                FieldOfView = _G.CharacterStates.CutsceneFieldOfView
+            }):Play()
+        end
+
+        Stamina = v3:GetAttribute("Stamina")
+
+        if Stamina < 35 then
+            v184 = 1 - Stamina / 2 / 35
+            TweenService:Create(UnderScreenEffects.Stamina, v15, {
+                ImageTransparency = 1 - v184
+            }):Play()
+            TweenService:Create(Sounds.OutOfStamina, v15, {
+                Volume = v184 / 16
+            }):Play()
+        elseif UnderScreenEffects.Stamina.ImageTransparency ~= 1 then
+            TweenService:Create(UnderScreenEffects.Stamina, v15, {
+                ImageTransparency = 1
+            }):Play()
+            TweenService:Create(Sounds.OutOfStamina, v15, {
+                Volume = 0
+            }):Play()
+        end
+
+        local MoveDirection, v201
+
+        if not v11 or v196 then
+            MoveDirection = v4
+
+            if MoveDirection then
+                MoveDirection = v4
+                v201 = MoveDirection >= 20
+            else
+                v201 = false
+            end
+        elseif HumanoidRootPart.Anchored ~= false
+            or v9 ~= false
+            or v6 ~= false
+            or _G.CharacterStates.CS
+            or _G.CharacterStates.ZL
+            or _G.CharacterStates.Aiming then
+            MoveDirection = v4
+
+            if MoveDirection then
+                MoveDirection = v4
+                v201 = MoveDirection >= 20
+            else
+                v201 = false
+            end
+        else
+            v201 = true
+        end
+
+        local v202
+
+        if v201 then
+            local v203 = true
+
+            if Humanoid.MoveDirection:Dot(HumanoidRootPart.CFrame.LookVector) > 0.5 or _G.CharacterStates.Parkour then
+                MoveDirection = v4
+
+                if MoveDirection then
+                    MoveDirection = Humanoid.MoveDirection:Dot(HumanoidRootPart.CFrame.LookVector)
+
+                    if MoveDirection > 0.5 then
+                        MoveDirection = v4
+                        v203 = not (MoveDirection > 16) or v9 ~= false or v6 ~= false
+                    else
+                        MoveDirection = _G.CharacterStates.Parkour
+
+                        if MoveDirection then
+                            MoveDirection = v4
+                            v203 = not (MoveDirection > 16) or v9 ~= false or v6 ~= false
+                        end
+                    end
+                else
+                    v203 = false
+                end
+            else
+                MoveDirection = Humanoid.MoveDirection:Dot(HumanoidRootPart.CFrame.LookVector)
+
+                if MoveDirection > 0.5 then
+                    MoveDirection = v4
+                    v203 = not (MoveDirection > 16) or v9 ~= false or v6 ~= false
+                else
+                    MoveDirection = _G.CharacterStates.Parkour
+
+                    if MoveDirection then
+                        MoveDirection = v4
+                        v203 = not (MoveDirection > 16) or v9 ~= false or v6 ~= false
+                    end
+                end
+            end
+
+            if v203 then
+                if v10 == true then
+                    v10 = false
+                    v202 = v10
+                    v2:SetAttribute("Sprinting", v202)
+                end
+            elseif v10 == false then
+                v10 = true
+                v202 = v10
+                v2:SetAttribute("Sprinting", v202)
+            end
+        elseif v10 == true then
+            v10 = false
+            v202 = v10
+            v2:SetAttribute("Sprinting", v202)
+        end
+
+        if v5 then
+            if not v4 or v4 > 3 then
+                if result - 14 > 2 then
+                    Humanoid.WalkSpeed = result - 14
+                else
+                    Humanoid.WalkSpeed = 1.5
+                end
+            else
+                Humanoid.WalkSpeed = v4
+            end
+
+            JumpCooldown.BackgroundColor3 = Color3.new(1, 0, 0)
+            Humanoid.JumpPower = 0
+
+            if n12 ~= -1.75 then
+                n12 = -1.75
+                TweenService:Create(Humanoid, v16, {
+                    HipHeight = -1.75
+                }):Play()
+            end
+
+            if v10 == true then
+                v10 = false
+                v202 = v10
+                v2:SetAttribute("Sprinting", v202)
+            end
+
+            v9 = false
+
+            if v2:FindFirstChild("CarryWeld") then
+                PlayAnimation("")
+            elseif Humanoid.MoveDirection == Vector3.new(0, 0, 0) then
+                PlayAnimation("downedIdle", nil, nil, 0.5)
+            else
+                PlayAnimation("downedWalk", v142, 2.5, 0.5)
+            end
+        elseif (v9 ~= true or HumanoidRootPart.Anchored ~= false) and not v185 then
+            if n12 ~= 0.1 then
+                n12 = 0.1
+                TweenService:Create(Humanoid, v16, {
+                    HipHeight = 0.1
+                }):Play()
+            end
+
+            if Stamina < 10 then
+                JumpCooldown.BackgroundColor3 = Color3.new(1, 0, 0)
+                Humanoid.JumpPower = 0
+            else
+                JumpCooldown.BackgroundColor3 = Color3.new(1, 1, 1)
+                Humanoid.JumpPower = v186
+            end
+
+            if v10 == true and Stamina > 0 and Humanoid.MoveDirection ~= Vector3.new(0, 0, 0) and not v194 then
+                if not _G.CharacterStates.Falling then
+                    if v8 then
+                        PlayAnimation("hurtSprint", v142, 17, 0.35)
+                    else
+                        PlayAnimation("sprint", v142, 17, 0.35)
+                    end
+                end
+
+                if v4 then
+                    v9 = false
+                    Humanoid.WalkSpeed = v4
+                else
+                    Humanoid.WalkSpeed = result + 9
+                end
+            else
+                if v10 == true then
+                    v10 = false
+                    v202 = v10
+                    v2:SetAttribute("Sprinting", v202)
+                end
+
+                if not (v4 and v4 < 16) then
+                    Humanoid.WalkSpeed = result
+                else
+                    Humanoid.WalkSpeed = v4
+                end
+            end
+        else
+            if v10 == true then
+                v10 = false
+                v202 = v10
+                v2:SetAttribute("Sprinting", v202)
+            end
+
+            if v6 == false then
+                if Humanoid.MoveDirection == Vector3.new(0, 0, 0) then
+                    PlayAnimation("crouchIdle", nil, nil, 0.25)
+                else
+                    PlayAnimation("crouchWalk", v142, 6, 0.15)
+                end
+
+                if Stamina < 10 then
+                    JumpCooldown.BackgroundColor3 = Color3.new(1, 0, 0)
+                    Humanoid.JumpPower = 0
+                else
+                    JumpCooldown.BackgroundColor3 = Color3.new(1, 1, 1)
+                    Humanoid.JumpPower = v186
+                end
+
+                if n12 ~= -1.35 then
+                    n12 = -1.35
+                    TweenService:Create(Humanoid, v16, {
+                        HipHeight = -1.35
+                    }):Play()
+                end
+            else
+                JumpCooldown.BackgroundColor3 = Color3.new(1, 0, 0)
+                Humanoid.JumpPower = 0
+
+                if n12 ~= -1.75 then
+                    n12 = -1.75
+                    TweenService:Create(Humanoid, v16, {
+                        HipHeight = -1.75
+                    }):Play()
+                end
+            end
+
+            MoveDirection = v4
+
+            if not MoveDirection or v4 > 6 then
+                if result - 10 > 5 then
+                    Humanoid.WalkSpeed = result - 10
+                elseif result > 6 then
+                    Humanoid.WalkSpeed = 5
+                else
+                    Humanoid.WalkSpeed = result
+                end
+            else
+                Humanoid.WalkSpeed = v4
+            end
+        end
+
+        local v204 = false
+
+        if v10 or v5 or v9 then
+            MoveDirection = v7
+            v204 = not MoveDirection and not _G.CharacterStates.Falling
+        end
+
+        if not v204 then
+            PlayAnimation("")
+
+            if v7 then
+                v9 = false
+            end
+        end
+
+        if _G.CharacterStates.Crouching ~= v9 then
+            v202 = v9
+            v2:SetAttribute("Crouching", v202)
+        end
+
+        local Health
+
+        for _, v205 in pairs(Children) do
+            if v205:IsA("Frame") and v205.Name ~= "Extra" then
+                if not v2:FindFirstChild(v205.Name) or not v2[v205.Name]:GetAttribute("Health") or v2[v205.Name]:GetAttribute("Disconnected") then
+                    if not v2:FindFirstChild(v205.Name) or v2[v205.Name]:GetAttribute("Disconnected") then
+                        if v205:FindFirstChild("Broken") then
+                            v205.Broken.Visible = false
+                        end
+
+                        if not table.find(t11, v205.Name) then
+                            table.insert(t11, v205.Name)
+                            GiveHurtFeedback("LimbMissing")
+                        end
+
+                        v205.BackgroundColor3 = Color3.new(0.25, 0.25, 0.25)
+                    end
+                else
+                    Health = v2[v205.Name]:GetAttribute("Health")
+
+                    local find = table.find(t11, v205.Name)
+
+                    if find then
+                        table.remove(t11, find)
+                    end
+
+                    if v2[v205.Name]:GetAttribute("BrokenBone") and v205:FindFirstChild("Broken") then
+                        v205.Broken.Visible = true
+                        v205.Broken.Bar.Offset = Vector2.new(0, -(Health / 100))
+
+                        if not table.find(t10, v205.Name) then
+                            table.insert(t10, v205.Name)
+                            GiveHurtFeedback("BrokenBone")
+                        end
+                    else
+                        if v205:FindFirstChild("Broken") then
+                            v205.Broken.Visible = false
+                        end
+
+                        find = table.find(t10, v205.Name)
+
+                        if find then
+                            table.remove(t10, find)
+                        end
+
+                        v185 = Health / 100
+                        v205.BackgroundColor3 = Color3.fromRGB(255, 55, 55):Lerp(Color3.fromRGB(101, 255, 84), v185)
+                    end
+                end
+            end
+        end
+
+        if _G.Settings.Video.Blood == false then
+            for _, player in pairs(Players:GetPlayers()) do
+                if player.Character and player.Character:FindFirstChild("Torso") then
+                    for _, child in pairs(player.Character.Torso:GetChildren()) do
+                        if child.Name == "Blood" then
+                            child:Destroy()
+                        end
+                    end
+                end
+            end
+
+            workspace.Debris.Blood:ClearAllChildren()
+        else
+            for _, child in pairs(workspace.Chars:GetChildren()) do
+                if child and child:FindFirstChild("Torso") and HumanoidRootPart and (HumanoidRootPart.Position - child.Torso.Position).Magnitude <= 30 then
+                    for _, child2 in pairs(child.Torso:GetChildren()) do
+                        if child2.Name == "Blood" and child2:FindFirstChild("At") and child2.At:FindFirstChild("PE") and child2.At.PE.Enabled then
+                            MakeBlood(child2.CFrame, nil, nil, "UpVector", child)
+                        end
+                    end
+
+                    Health = child:GetAttribute("Bleeding")
+
+                    if Health and math.random(0, 5) < Health.Y then
+                        MakeBlood(child.Torso.CFrame, true, nil, nil, child)
                     end
                 end
             end
         end
     end
-    return closestPart
 end
 
-local hitboxTargets = {}
-local function applyHitbox(part)
-    if not part or not part:IsA("BasePart") then return end
-    if hitboxTargets[part] then return end
-    hitboxTargets[part] = part.Size
-    part.Size = Vector3.new(Settings.HitboxSize, Settings.HitboxSize, Settings.HitboxSize)
+local ok
+
+ok, result = pcall(result)
+
+if not ok and result and script and script.Parent then
+    LocalPlayer:Kick(result .. " Code: 140")
+    error(result)
 end
-
-local function removeHitbox(part)
-    if not part or not hitboxTargets[part] then return end
-    if part.Parent then part.Size = hitboxTargets[part] end
-    hitboxTargets[part] = nil
-end
-
-local function clearAllHitboxes()
-    for part, origSize in pairs(hitboxTargets) do
-        if part and part.Parent then part.Size = origSize end
-    end
-    hitboxTargets = {}
-end
-
-RunService.Heartbeat:Connect(function()
-    if not Settings.HitboxEnabled or Settings.HitboxSize <= 0 then
-        if next(hitboxTargets) then clearAllHitboxes() end
-        return
-    end
-    for part, _ in pairs(hitboxTargets) do
-        if not part or not part.Parent then
-            hitboxTargets[part] = nil
-        end
-    end
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= LocalPlayer and player.Character then
-            local part = player.Character:FindFirstChild(Settings.AimbotTarget)
-                      or player.Character:FindFirstChild("Head")
-            if part then applyHitbox(part) end
-        end
-    end
-end)
-
-local function snapToTarget(partPos)
-    local newCF = CFrame.new(Camera.CFrame.Position, partPos)
-    Camera.CFrame = newCF
-    local screenPos, onScreen = Camera:WorldToViewportPoint(partPos)
-    if onScreen then
-        pcall(function()
-            mousemoveto(screenPos.X, screenPos.Y)
-        end)
-    end
-end
-
-RunService.RenderStepped:Connect(function()
-    if Settings.FreecamEnabled then return end
-    if Settings.AimbotEnabled then
-        local target = getClosestPlayer()
-        if target and target.Character then
-            local part = target.Character:FindFirstChild(Settings.AimbotTarget)
-                      or target.Character:FindFirstChild("Head")
-            if part then
-                snapToTarget(part.Position)
-                return
-            end
-        end
-    end
-    if Settings.NPCAimbotEnabled then
-        local part = getClosestNPCPart()
-        if part then
-            snapToTarget(part.Position)
-        end
-    end
-end)
-
-local npcESPObjects = {}
-local function removeNPCESP(hum)
-    local obj = npcESPObjects[hum]
-    if not obj then return end
-    if obj.highlight and obj.highlight.Parent then obj.highlight:Destroy() end
-    if obj.billboard and obj.billboard.Parent then obj.billboard:Destroy() end
-    npcESPObjects[hum] = nil
-end
-local function updateNPCESP()
-    for hum, obj in pairs(npcESPObjects) do
-        local model = hum.Parent
-        if not Settings.NPCESPEnabled or not npcHumanoids[hum] or not model or hum.Health <= 0
-            or Players:GetPlayerFromCharacter(model) or not obj.highlight.Parent then
-            removeNPCESP(hum)
-        end
-    end
-    if not Settings.NPCESPEnabled then return end
-    for hum in pairs(npcHumanoids) do
-        local model = hum.Parent
-        if not npcESPObjects[hum] and model and model:IsA("Model") and hum.Health > 0
-            and model ~= LocalPlayer.Character and not Players:GetPlayerFromCharacter(model) then
-            local part = model:FindFirstChild("Head") or model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
-            if part and part:IsA("BasePart") then
-                local highlight = Instance.new("Highlight")
-                highlight.Name = "NPCESPHighlight"
-                highlight.FillColor = Color3.fromRGB(255, 140, 0)
-                highlight.FillTransparency = 0.5
-                highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
-                highlight.OutlineTransparency = 0.1
-                highlight.Adornee = model; highlight.Parent = model
-                local billboard = Instance.new("BillboardGui")
-                billboard.Name = "NPCESPNameTag"
-                billboard.Size = UDim2.new(0, 200, 0, 50)
-                billboard.AlwaysOnTop = true
-                billboard.ExtentsOffset = Vector3.new(0, 2.5, 0)
-                billboard.Adornee = part
-                local label = Instance.new("TextLabel")
-                label.Size = UDim2.new(1, 0, 1, 0)
-                label.BackgroundTransparency = 1
-                label.Text = "[НПС] " .. model.Name
-                label.TextColor3 = Color3.fromRGB(255, 170, 60)
-                label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-                label.TextStrokeTransparency = 0
-                label.Font = Enum.Font.GothamBold
-                label.TextSize = 14
-                label.Parent = billboard; billboard.Parent = part
-                npcESPObjects[hum] = {highlight = highlight, billboard = billboard}
-            end
-        end
-    end
-end
-local function toggleNPCESP(enable) Settings.NPCESPEnabled = enable; updateNPCESP() end
-task.spawn(function()
-    while true do
-        if Settings.NPCESPEnabled then updateNPCESP() end
-        task.wait(0.5)
-    end
-end)
-
-local function createESP(player)
-    if player == LocalPlayer then return end
-    local function applyESP(character)
-        if not character then return end
-        local head = character:WaitForChild("Head", 5)
-        if not head then return end
-
-        local highlight = character:FindFirstChild("ESPHighlight") or Instance.new("Highlight")
-        highlight.Name = "ESPHighlight"
-        highlight.FillColor = Color3.fromRGB(0, 170, 255)
-        highlight.FillTransparency = 0.5
-        highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
-        highlight.OutlineTransparency = 0.1
-        highlight.Adornee = character
-        highlight.Enabled = Settings.ESPEnabled
-        highlight.Parent = character
-
-        local billboard = head:FindFirstChild("ESPNameTag") or Instance.new("BillboardGui")
-        billboard.Name = "ESPNameTag"
-        billboard.Size = UDim2.new(0, 220, 0, 50)
-        billboard.AlwaysOnTop = true
-        billboard.ExtentsOffset = Vector3.new(0, 2.5, 0)
-        billboard.Adornee = head
-
-        local label = billboard:FindFirstChild("TextLabel") or Instance.new("TextLabel")
-        label.Name = "TextLabel"
-        label.Size = UDim2.new(1, 0, 1, 0)
-        label.BackgroundTransparency = 1
-        local function getHP()
-            local h = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-            return h and math.floor(h.Health) or "?"
-        end
-        label.Text = "👤 " .. player.Name .. " | ❤ " .. getHP()
-        label.TextColor3 = Color3.fromRGB(255, 255, 255)
-        label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-        label.TextStrokeTransparency = 0
-        label.Font = Enum.Font.GothamBold
-        label.TextSize = 14
-        label.Parent = billboard
-        billboard.Enabled = Settings.ESPEnabled
-        billboard.Parent = head
-
-        task.spawn(function()
-            while label and label.Parent do
-                label.Text = "👤 " .. player.Name .. " | ❤ " .. getHP()
-                task.wait(0.5)
-            end
-        end)
-    end
-    player.CharacterAdded:Connect(applyESP)
-    if player.Character then applyESP(player.Character) end
-end
-for _, p in ipairs(Players:GetPlayers()) do createESP(p) end
-Players.PlayerAdded:Connect(createESP)
-
-local function updateESPState()
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p.Character then
-            local highlight = p.Character:FindFirstChild("ESPHighlight")
-            local head = p.Character:FindFirstChild("Head")
-            local nametag = head and head:FindFirstChild("ESPNameTag")
-            if highlight then highlight.Enabled = Settings.ESPEnabled end
-            if nametag   then nametag.Enabled   = Settings.ESPEnabled end
-        end
-    end
-end
-
--- ======================================================
--- [[ ANTI-RECOIL (АВТО) ]]
--- ======================================================
-local antiRecoilConn = nil
-local lastCameraCF = Camera.CFrame
-
-local function startAntiRecoil()
-    if antiRecoilConn then antiRecoilConn:Disconnect() end
-    lastCameraCF = Camera.CFrame
-    antiRecoilConn = RunService.RenderStepped:Connect(function(dt)
-        if not Settings.AntiRecoilEnabled then
-            lastCameraCF = Camera.CFrame
-            return
-        end
-        if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
-            local current = Camera.CFrame
-            local before = lastCameraCF
-            local _, yBefore = before:ToEulerAnglesYXZ()
-            local _, yCurrent = current:ToEulerAnglesYXZ()
-            local deltaPitch = yCurrent - yBefore
-            if deltaPitch > 0.0005 then
-                local fixed = current * CFrame.Angles(-deltaPitch, 0, 0)
-                Camera.CFrame = fixed
-                lastCameraCF = fixed
-            else
-                lastCameraCF = current
-            end
-        else
-            lastCameraCF = Camera.CFrame
-        end
-    end)
-end
-
-local function stopAntiRecoil()
-    if antiRecoilConn then antiRecoilConn:Disconnect(); antiRecoilConn = nil end
-    lastCameraCF = Camera.CFrame
-end
-
--- ======================================================
--- [[ 1-6: TRIGGERBOT / SILENTAIM / KILLAURA / ANTIKNOCK / AUTORELOAD ]]
--- ======================================================
-local function isNPCInCrosshair()
-    local hit = workspace:Raycast(Camera.CFrame.Position, Camera.CFrame.LookVector * 500)
-    if hit and hit.Instance and hit.Instance.Parent then
-        local model = hit.Instance:FindFirstAncestorOfClass("Model")
-        return model and model:FindFirstChildOfClass("Humanoid")
-            and not Players:GetPlayerFromCharacter(model)
-            and model ~= LocalPlayer.Character
-    end
-    return false
-end
-
-RunService.RenderStepped:Connect(function()
-    if not Settings.TriggerbotEnabled then return end
-    if isNPCInCrosshair() then
-        task.wait(Settings.TriggerbotDelay + math.random() * 0.03)
-        pcall(function() mouse1click() end)
-    end
-end)
-
-if getrawmetatable and newcclosure then
-    local mt = getrawmetatable(game)
-    local oldNamecall = mt.__namecall
-    setreadonly(mt, false)
-    mt.__namecall = newcclosure(function(self, ...)
-        local method = getnamecallmethod()
-        if Settings.SilentAimEnabled and (method == "Fire" or method == "Raycast") then
-            local target = getClosestNPCPart()
-            if target then
-                local args = {...}
-                if args[2] then
-                    args[2] = (target.Position - Camera.CFrame.Position).Unit * 500
-                    return oldNamecall(self, unpack(args))
-                end
-            end
-        end
-        return oldNamecall(self, ...)
-    end)
-    setreadonly(mt, true)
-end
-
-RunService.Heartbeat:Connect(function()
-    if not Settings.KillAuraEnabled then return end
-    local myChar = LocalPlayer.Character
-    if not myChar or not myChar:FindFirstChild("HumanoidRootPart") then return end
-    for hum in pairs(npcHumanoids) do
-        local model = hum.Parent
-        if model and hum.Health > 0 and model ~= myChar then
-            local root = model:FindFirstChild("HumanoidRootPart")
-            if root and (root.Position - myChar.HumanoidRootPart.Position).Magnitude <= Settings.KillAuraRange then
-                pcall(function() mouse1click() end)
-                break
-            end
-        end
-    end
-end)
-
-if getrawmetatable and newcclosure then
-    local mt = getrawmetatable(game)
-    local oldNewIndex = mt.__newindex
-    setreadonly(mt, false)
-    mt.__newindex = newcclosure(function(t, k, v)
-        if Settings.AntiKnockbackEnabled and k == "Velocity" and t:IsA("BasePart") then
-            if t.Parent == LocalPlayer.Character then return end
-        end
-        return oldNewIndex(t, k, v)
-    end)
-    setreadonly(mt, true)
-end
-
-RunService.Heartbeat:Connect(function()
-    if not Settings.AutoReloadEnabled then return end
-    local char = LocalPlayer.Character
-    if not char then return end
-    local tool = char:FindFirstChildOfClass("Tool")
-    if tool then
-        local ammo = tool:FindFirstChild("Ammo")
-        if ammo and ammo.Value == 0 then
-            pcall(function() tool:Activate() end)
-        end
-    end
-end)
-
--- ======================================================
--- [[ SAVE / LOAD ]]
--- ======================================================
-local SAVE_FILE = "premium_hub_v13_settings.json"
-
-local SAVE_FIELDS = {
-    "AimbotTarget",
-    "FlySpeed", "InvisibleSpeed", "SpeedValue", "JumpPowerValue",
-    "FreecamSpeed", "FreecamSensitivity", "FreecamTargetFOV",
-    "NPCAimRadius", "NPCRadiusEnabled",
-    "AntiRecoilStrength",
-    "HitboxSize",
-    "ESPEnabled", "BrightEnabled", "NPCESPEnabled",
-    "AntiRecoilEnabled",
-    "InfStaminaEnabled", "EmergencyJumpEnabled",
-    "TriggerbotEnabled", "TriggerbotDelay",
-    "SilentAimEnabled", "KillAuraEnabled", "KillAuraRange",
-    "AntiKnockbackEnabled", "AutoReloadEnabled",
-    "TeamCheckEnabled",
-}
-
-local function serializeValue(v)
-    local t = type(v)
-    if t == "number" or t == "boolean" then
-        return tostring(v)
-    elseif t == "string" then
-        return string.format("%q", v)
-    else
-        return "nil"
-    end
-end
-
-local function saveSettings()
-    if not writefile then
-        showNotification("Save: writefile недоступен", false)
-        return
-    end
-    local lines = {"{"}
-    for _, key in ipairs(SAVE_FIELDS) do
-        local v = Settings[key]
-        if v ~= nil then
-            table.insert(lines, string.format('  "%s": %s,', key, serializeValue(v)))
-        end
-    end
-    table.insert(lines, '  "Binds": {')
-    for name, key in pairs(Binds) do
-        table.insert(lines, string.format('    "%s": "%s",', name, key.Name))
-    end
-    table.insert(lines, '  }')
-    table.insert(lines, "}")
-    local ok, err = pcall(function()
-        writefile(SAVE_FILE, table.concat(lines, "\n"))
-    end)
-    if ok then
-        showNotification("Настройки сохранены", true)
-    else
-        showNotification("Ошибка сохранения: " .. tostring(err), false)
-    end
-end
-
-local function loadSettings()
-    if not isfile or not readfile then
-        showNotification("Load: readfile недоступен", false)
-        return
-    end
-    if not isfile(SAVE_FILE) then
-        showNotification("Файл настроек не найден", false)
-        return
-    end
-    local ok, data = pcall(function()
-        return readfile(SAVE_FILE)
-    end)
-    if not ok or not data then
-        showNotification("Ошибка чтения файла", false)
-        return
-    end
-
-    local function parseJSON(str)
-        str = str:gsub("%s+", "")
-        local result = {}
-        for key, val in str:gmatch('"([^"]+)":([^,}]+)') do
-            if val == "true" then
-                result[key] = true
-            elseif val == "false" then
-                result[key] = false
-            elseif tonumber(val) then
-                result[key] = tonumber(val)
-            elseif val:sub(1,1) == '"' and val:sub(-1) == '"' then
-                result[key] = val:sub(2, -2)
-            end
-        end
-        return result
-    end
-
-    local parsed = parseJSON(data)
-    for _, key in ipairs(SAVE_FIELDS) do
-        if parsed[key] ~= nil then
-            Settings[key] = parsed[key]
-        end
-    end
-    local bindsBlock = data:match('"Binds"%s*:%s*{(.-)}')
-    if bindsBlock then
-        for name, keyName in bindsBlock:gmatch('"([^"]+)"%s*:%s*"([^"]+)"') do
-            local keyCode = Enum.KeyCode[keyName]
-            if keyCode then Binds[name] = keyCode end
-        end
-    end
-
-    showNotification("Настройки загружены", true)
-    if updateAimbotVisual then updateAimbotVisual(Settings.AimbotEnabled) end
-end
-
--- ======================================================
--- [[ ИНИЦИАЛИЗАЦИЯ UI ПО ВКЛАДКАМ ]]
--- ======================================================
-createSectionHeader("🎯 Аимбот", 1)
-local updateAimbotVisual    = createFeatureRow("Aimbot (Игроки)", "Aimbot", function(v) Settings.AimbotEnabled = v end, false, 1)
-local updateNPCAimbotVisual = createFeatureRow("Aimbot (НПС)", "NPCAimbot", function(v) Settings.NPCAimbotEnabled = v end, false, 1)
-
-local TargetRow = Instance.new("Frame")
-TargetRow.Size = UDim2.new(1, -10, 0, 38)
-TargetRow.BackgroundColor3 = THEME.card
-TargetRow.Parent = tabFrames[1]
-Instance.new("UICorner", TargetRow).CornerRadius = UDim.new(0, 8)
-local TargetBtn = Instance.new("TextButton")
-TargetBtn.Size = UDim2.new(1, 0, 1, 0)
-TargetBtn.BackgroundTransparency = 1
-TargetBtn.Text = "  Цель Аимбота: ГОЛОВА"
-TargetBtn.TextColor3 = THEME.text
-TargetBtn.Font = Enum.Font.GothamSemibold
-TargetBtn.TextSize = 13
-TargetBtn.TextXAlignment = Enum.TextXAlignment.Left
-TargetBtn.Parent = TargetRow
-TargetBtn.MouseButton1Click:Connect(function()
-    if Settings.AimbotTarget == "Head" then
-        Settings.AimbotTarget = "HumanoidRootPart"; TargetBtn.Text = "  Цель Аимбота: ТЕЛО"
-    else
-        Settings.AimbotTarget = "Head"; TargetBtn.Text = "  Цель Аимбота: ГОЛОВА"
-    end
-end)
-
-createSlider("Радиус аимбота НПС", 1, 500, Settings.NPCAimRadius, function(v) Settings.NPCAimRadius = v end, 1)
-
-local RadiusRow = Instance.new("Frame")
-RadiusRow.Size = UDim2.new(1, -10, 0, 38)
-RadiusRow.BackgroundColor3 = THEME.card
-RadiusRow.Parent = tabFrames[1]
-Instance.new("UICorner", RadiusRow).CornerRadius = UDim.new(0, 8)
-local RadiusBtn = Instance.new("TextButton")
-RadiusBtn.Size = UDim2.new(1, 0, 1, 0)
-RadiusBtn.BackgroundTransparency = 1
-RadiusBtn.Text = "  Радиус аимбота НПС: ВКЛ"
-RadiusBtn.TextColor3 = THEME.on
-RadiusBtn.Font = Enum.Font.GothamSemibold
-RadiusBtn.TextSize = 13
-RadiusBtn.TextXAlignment = Enum.TextXAlignment.Left
-RadiusBtn.Parent = RadiusRow
-RadiusBtn.MouseButton1Click:Connect(function()
-    Settings.NPCRadiusEnabled = not Settings.NPCRadiusEnabled
-    if Settings.NPCRadiusEnabled then
-        RadiusBtn.Text = "  Радиус аимбота НПС: ВКЛ"; RadiusBtn.TextColor3 = THEME.on
-    else
-        RadiusBtn.Text = "  Радиус аимбота НПС: ВЫКЛ (весь экран)"; RadiusBtn.TextColor3 = THEME.off
-    end
-    showNotification("Радиус аимбота НПС", Settings.NPCRadiusEnabled)
-end)
-
-createSectionHeader("🔫 Анти-Отдача (Авто)", 1)
-local updateAntiRecoilVisual = createFeatureRow("Анти-Отдача", "AntiRecoil", function(v)
-    Settings.AntiRecoilEnabled = v
-    if v then startAntiRecoil() else stopAntiRecoil() end
-end, false, 1)
-
-createSectionHeader("📦 Хитбокс", 1)
-local updateHitboxVisual = createFeatureRow("Хитбокс (расширение)", nil, function(v)
-    Settings.HitboxEnabled = v
-    if not v then clearAllHitboxes() end
-end, false, 1)
-createSlider("Размер хитбокса", 1, 20, 6, function(v)
-    Settings.HitboxSize = v
-    clearAllHitboxes()
-end, 1)
-
-createSectionHeader("⚡ Triggerbot / Kill Aura", 1)
-local updateTriggerVisual = createFeatureRow("Triggerbot + AutoFire", "Triggerbot", function(v) Settings.TriggerbotEnabled = v end, false, 1)
-createSlider("Задержка Triggerbot", 0.01, 0.5, Settings.TriggerbotDelay, function(v) Settings.TriggerbotDelay = v end, 1)
-local updateKillAuraVisual = createFeatureRow("Kill Aura", "KillAura", function(v) Settings.KillAuraEnabled = v end, false, 1)
-createSlider("Радиус Kill Aura", 5, 100, Settings.KillAuraRange, function(v) Settings.KillAuraRange = v end, 1)
-local updateSilentAimVisual = createFeatureRow("Silent Aim (Beta)", "SilentAim", function(v) Settings.SilentAimEnabled = v end, false, 1)
-local updateTeamCheckVisual = createFeatureRow("Team Check (не бить своих)", nil, function(v) Settings.TeamCheckEnabled = v end, true, 1)
-local updateAntiKnockVisual = createFeatureRow("Anti-Knockback", "AntiKnock", function(v) Settings.AntiKnockbackEnabled = v end, false, 1)
-
--- ===== ВКЛАДКА 2: 🏃 ДВИЖЕНИЕ =====
-createSectionHeader("✈ Полёт", 2)
-local updateFlyVisual = createFeatureRow("Fly + Noclip Pro", "Fly", toggleFly, false, 2)
-createSlider("Скорость Флая", 1, 5000, 50, function(v) Settings.FlySpeed = v end, 2)
-
-createSectionHeader("👟 Скорость", 2)
-local updateSpeedVisual = createFeatureRow("SpeedHack (Бег)", "Speed", onSpeedToggle, false, 2)
-createSlider("Настройка SpeedHack", 16, 5000, 50, function(v) Settings.SpeedValue = v end, 2)
-
-createSectionHeader("🦘 Прыжок", 2)
-local updateJumpVisual    = createFeatureRow("Jump Boost (Прыжок)", "JumpBoost", onJumpToggle, false, 2)
-local updateInfJumpVisual = createFeatureRow("Infinite Jump", "InfJump", function(v) Settings.InfJumpEnabled = v end, false, 2)
-createSlider("Настройка JumpPower", 50, 5000, 100, function(v) Settings.JumpPowerValue = v end, 2)
-
-createSectionHeader("👻 Прочее движение", 2)
-local updateNoclipVisual    = createFeatureRow("Noclip", "Noclip", function(v)
-    Settings.NoclipEnabled = v
-    applyNoclipState(isNoclipActive())
-end, false, 2)
-local updateInvisibleVisual = createFeatureRow("Physical Invisible (Инвиз)", "Invisible", updateInvisibleState, false, 2)
-createSlider("Скорость в Инвизе", 1, 5000, 50, function(v) Settings.InvisibleSpeed = v end, 2)
-
-createSectionHeader("⚡ Выживание", 2)
-local updateInfStaminaVisual = createFeatureRow("Infinite Stamina", "InfStamina", function(v)
-    Settings.InfStaminaEnabled = v
-    if v then startInfStamina() else stopInfStamina() end
-end, false, 2)
-local updateEmergencyJumpVisual = createFeatureRow("Emergency Jump (≤20 HP → вверх)", nil, function(v)
-    Settings.EmergencyJumpEnabled = v
-    if not v then
-        emergencyTriggered = false
-        if emergencyBV and emergencyBV.Parent then emergencyBV:Destroy() end
-        emergencyBV = nil
-    end
-end, false, 2)
-createSlider("Скорость подъёма Emergency", 10, 200, 60, function(v) EmergencyLiftSpeed = v end, 2)
-local updateAutoReloadVisual = createFeatureRow("AutoReload", "AutoReload", function(v) Settings.AutoReloadEnabled = v end, false, 2)
-
--- ===== ВКЛАДКА 3: 👁 ESP =====
-createSectionHeader("👤 Игроки", 3)
-local updateESPVisual = createFeatureRow("Premium ESP (Игроки)", "ESP", function(v) Settings.ESPEnabled = v; updateESPState() end, true, 3)
-
-createSectionHeader("🤖 НПС", 3)
-local updateNPCESPVisual = createFeatureRow("ESP (НПС)", "NPCESP", toggleNPCESP, false, 3)
-
-createSectionHeader("🌟 Окружение", 3)
-local updateBrightVisual    = createFeatureRow("FullBright (Яркость)", "Bright", toggleFullBright, false, 3)
-local updateFreecamVisual   = createFeatureRow("Freecam (Свободная камера)", "Freecam", toggleFreecam, false, 3)
-createSlider("Скорость Freecam", 1, 5000, 50, function(v) Settings.FreecamSpeed = v end, 3)
-
--- ===== ВКЛАДКА 4: 🎯 ТЕЛЕПОРТ =====
-createSectionHeader("🚀 Телепорт к игроку", 4)
-
-local tpFrame = Instance.new("Frame")
-tpFrame.Size = UDim2.new(1, -10, 0, 42)
-tpFrame.BackgroundColor3 = THEME.card
-tpFrame.Parent = tabFrames[4]
-Instance.new("UICorner", tpFrame).CornerRadius = UDim.new(0, 8)
-
-local tpLabel = Instance.new("TextLabel")
-tpLabel.Size = UDim2.new(0.6, 0, 1, 0)
-tpLabel.BackgroundTransparency = 1
-tpLabel.Text = "  Цель: не выбрана"
-tpLabel.TextColor3 = THEME.textDim
-tpLabel.Font = Enum.Font.GothamSemibold
-tpLabel.TextSize = 13
-tpLabel.TextXAlignment = Enum.TextXAlignment.Left
-tpLabel.Parent = tpFrame
-
-local tpBtn = Instance.new("TextButton")
-tpBtn.Size = UDim2.new(0.36, 0, 0.75, 0)
-tpBtn.Position = UDim2.new(0.62, 0, 0.125, 0)
-tpBtn.BackgroundColor3 = THEME.on
-tpBtn.Text = "⚡ ТП"
-tpBtn.TextColor3 = THEME.text
-tpBtn.Font = Enum.Font.GothamBold
-tpBtn.TextSize = 13
-tpBtn.Parent = tpFrame
-Instance.new("UICorner", tpBtn).CornerRadius = UDim.new(0, 6)
-
-local openListBtn = Instance.new("TextButton")
-openListBtn.Size = UDim2.new(1, -10, 0, 34)
-openListBtn.BackgroundColor3 = THEME.panel
-openListBtn.Text = "▼  Выбрать игрока из списка"
-openListBtn.TextColor3 = THEME.accent2
-openListBtn.Font = Enum.Font.GothamBold
-openListBtn.TextSize = 13
-openListBtn.Parent = tabFrames[4]
-Instance.new("UICorner", openListBtn).CornerRadius = UDim.new(0, 7)
-
-local playerListFrame = Instance.new("Frame")
-playerListFrame.Size = UDim2.new(1, -10, 0, 0)
-playerListFrame.BackgroundColor3 = THEME.panel
-playerListFrame.ClipsDescendants = true
-playerListFrame.Parent = tabFrames[4]
-Instance.new("UICorner", playerListFrame).CornerRadius = UDim.new(0, 7)
-local playerListLayout = Instance.new("UIListLayout")
-playerListLayout.Padding = UDim.new(0, 3)
-playerListLayout.Parent = playerListFrame
-
-local selectedTarget = nil
-local listOpen = false
-
-local function refreshPlayerList()
-    for _, c in ipairs(playerListFrame:GetChildren()) do
-        if c:IsA("TextButton") then c:Destroy() end
-    end
-    local count = 0
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LocalPlayer then
-            count = count + 1
-            local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
-            local hpStr = hum and (" ❤" .. math.floor(hum.Health)) or " ❤?"
-            local btn = Instance.new("TextButton")
-            btn.Size = UDim2.new(1, 0, 0, 34)
-            btn.BackgroundColor3 = THEME.card
-            btn.Text = "  " .. p.Name .. hpStr
-            btn.TextColor3 = THEME.text
-            btn.Font = Enum.Font.GothamSemibold
-            btn.TextSize = 13
-            btn.TextXAlignment = Enum.TextXAlignment.Left
-            btn.Parent = playerListFrame
-            Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
-            btn.MouseButton1Click:Connect(function()
-                selectedTarget = p
-                tpLabel.Text = "  Цель: " .. p.Name
-                tpLabel.TextColor3 = THEME.on
-                for _, c in ipairs(playerListFrame:GetChildren()) do
-                    if c:IsA("TextButton") then c.BackgroundColor3 = THEME.card end
-                end
-                btn.BackgroundColor3 = Color3.fromRGB(40, 90, 40)
-            end)
-        end
-    end
-    playerListFrame.Size = UDim2.new(1, -10, 0, math.min(count, 7) * 37 + 4)
-end
-
-openListBtn.MouseButton1Click:Connect(function()
-    listOpen = not listOpen
-    if listOpen then
-        refreshPlayerList(); openListBtn.Text = "▲  Скрыть список"
-    else
-        playerListFrame.Size = UDim2.new(1, -10, 0, 0); openListBtn.Text = "▼  Выбрать игрока из списка"
-    end
-end)
-
-CollapseBtn.MouseButton1Click:Connect(function()
-    if collapsed and listOpen then
-        listOpen = false
-        playerListFrame.Size = UDim2.new(1, -10, 0, 0)
-        openListBtn.Text = "▼  Выбрать игрока из списка"
-    end
-end)
-
-tpBtn.MouseButton1Click:Connect(function()
-    if not selectedTarget then showNotification("Выбери игрока сначала", false); return end
-    local char = selectedTarget.Character
-    if not char or not char:FindFirstChild("HumanoidRootPart") then
-        showNotification("Игрок недоступен", false); return
-    end
-    local myChar = LocalPlayer.Character
-    if myChar and myChar:FindFirstChild("HumanoidRootPart") then
-        myChar.HumanoidRootPart.CFrame = char.HumanoidRootPart.CFrame + Vector3.new(0, 3, 3)
-        showNotification("ТП к " .. selectedTarget.Name, true)
-    end
-end)
-
-Players.PlayerAdded:Connect(function() if listOpen then refreshPlayerList() end end)
-Players.PlayerRemoving:Connect(function(p)
-    if selectedTarget == p then
-        selectedTarget = nil
-        tpLabel.Text = "  Цель: не выбрана"
-        tpLabel.TextColor3 = THEME.textDim
-    end
-    if listOpen then refreshPlayerList() end
-end)
-
--- ===== ВКЛАДКА 5: ⚙ ПРОЧЕЕ =====
-createSectionHeader("💾 Настройки", 5)
-
-local saveRow = Instance.new("Frame")
-saveRow.Size = UDim2.new(1, -10, 0, 40)
-saveRow.BackgroundColor3 = THEME.card
-saveRow.Parent = tabFrames[5]
-Instance.new("UICorner", saveRow).CornerRadius = UDim.new(0, 8)
-
-local saveBtn = Instance.new("TextButton")
-saveBtn.Size = UDim2.new(0.48, 0, 0.7, 0)
-saveBtn.Position = UDim2.new(0.01, 0, 0.15, 0)
-saveBtn.BackgroundColor3 = THEME.on
-saveBtn.Text = "💾 Сохранить"
-saveBtn.TextColor3 = THEME.text
-saveBtn.Font = Enum.Font.GothamBold
-saveBtn.TextSize = 13
-saveBtn.Parent = saveRow
-Instance.new("UICorner", saveBtn).CornerRadius = UDim.new(0, 6)
-
-local loadBtn = Instance.new("TextButton")
-loadBtn.Size = UDim2.new(0.48, 0, 0.7, 0)
-loadBtn.Position = UDim2.new(0.51, 0, 0.15, 0)
-loadBtn.BackgroundColor3 = THEME.accent2
-loadBtn.Text = "📂 Загрузить"
-loadBtn.TextColor3 = THEME.text
-loadBtn.Font = Enum.Font.GothamBold
-loadBtn.TextSize = 13
-loadBtn.Parent = saveRow
-Instance.new("UICorner", loadBtn).CornerRadius = UDim.new(0, 6)
-
-saveBtn.MouseButton1Click:Connect(saveSettings)
-loadBtn.MouseButton1Click:Connect(loadSettings)
-
-createSectionHeader("ℹ Информация", 5)
-local infoLabel = Instance.new("TextLabel")
-infoLabel.Size = UDim2.new(1, -10, 0, 80)
-infoLabel.BackgroundColor3 = THEME.panel
-infoLabel.Text = "  PREMIUM HUB V13.8\n  Triggerbot / Kill Aura / Silent Aim / Anti-Knock / AutoReload\n  Антиотдача авто | Save/Load | Insert = скрыть меню"
-infoLabel.TextColor3 = THEME.textDim
-infoLabel.Font = Enum.Font.Gotham
-infoLabel.TextSize = 12
-infoLabel.TextXAlignment = Enum.TextXAlignment.Left
-infoLabel.TextWrapped = true
-infoLabel.Parent = tabFrames[5]
-Instance.new("UICorner", infoLabel).CornerRadius = UDim.new(0, 7)
-
--- ======================================================
--- [[ ОБРАБОТЧИК КЛАВИАТУРЫ ]]
--- ======================================================
-UserInputService.InputBegan:Connect(function(input, processed)
-    if input.KeyCode == Binds.Invisible then
-        local newState = not Settings.InvisibleEnabled
-        updateInvisibleState(newState); updateInvisibleVisual(newState)
-        showNotification("Инвиз", newState)
-        return
-    end
-    if bindingAction then
-        Binds[bindingAction] = input.KeyCode
-        if activeBindButton then activeBindButton.Text = "Бинд: " .. input.KeyCode.Name end
-        bindingAction = nil; activeBindButton = nil; return
-    end
-    if input.KeyCode == Binds.Menu then
-        MainFrame.Visible = not MainFrame.Visible
-        if not MainFrame.Visible and listOpen then
-            listOpen = false
-            playerListFrame.Size = UDim2.new(1, -10, 0, 0)
-            openListBtn.Text = "▼  Выбрать игрока из списка"
-        end
-        return
-    end
-    if processed then return end
-    if input.KeyCode == Binds.Aimbot then
-        Settings.AimbotEnabled = not Settings.AimbotEnabled
-        updateAimbotVisual(Settings.AimbotEnabled)
-        showNotification("Aimbot (Игроки)", Settings.AimbotEnabled)
-    elseif input.KeyCode == Binds.NPCAimbot then
-        Settings.NPCAimbotEnabled = not Settings.NPCAimbotEnabled
-        updateNPCAimbotVisual(Settings.NPCAimbotEnabled)
-        showNotification("Aimbot (НПС)", Settings.NPCAimbotEnabled)
-    elseif input.KeyCode == Binds.NPCESP then
-        local newVal = not Settings.NPCESPEnabled
-        toggleNPCESP(newVal); updateNPCESPVisual(newVal)
-        showNotification("ESP (НПС)", newVal)
-    elseif input.KeyCode == Binds.ESP then
-        Settings.ESPEnabled = not Settings.ESPEnabled
-        updateESPState(); updateESPVisual(Settings.ESPEnabled)
-        showNotification("ESP (Игроки)", Settings.ESPEnabled)
-    elseif input.KeyCode == Binds.Fly then
-        local newVal = not Settings.FlyEnabled
-        toggleFly(newVal); updateFlyVisual(newVal)
-        showNotification("Fly", newVal)
-    elseif input.KeyCode == Binds.Freecam then
-        local newVal = not Settings.FreecamEnabled
-        toggleFreecam(newVal); updateFreecamVisual(newVal)
-        showNotification("Freecam", newVal)
-    elseif input.KeyCode == Binds.Noclip then
-        Settings.NoclipEnabled = not Settings.NoclipEnabled
-        updateNoclipVisual(Settings.NoclipEnabled)
-        showNotification("Noclip", Settings.NoclipEnabled)
-        applyNoclipState(isNoclipActive())
-    elseif input.KeyCode == Binds.Bright then
-        local newVal = not Settings.BrightEnabled
-        toggleFullBright(newVal); updateBrightVisual(newVal)
-        showNotification("FullBright", newVal)
-    elseif input.KeyCode == Binds.Speed then
-        local newVal = not Settings.SpeedEnabled
-        onSpeedToggle(newVal); updateSpeedVisual(newVal)
-        showNotification("SpeedHack", newVal)
-    elseif input.KeyCode == Binds.JumpBoost then
-        local newVal = not Settings.JumpBoostEnabled
-        onJumpToggle(newVal); updateJumpVisual(newVal)
-        showNotification("Jump Boost", newVal)
-    elseif input.KeyCode == Binds.InfJump then
-        Settings.InfJumpEnabled = not Settings.InfJumpEnabled
-        updateInfJumpVisual(Settings.InfJumpEnabled)
-        showNotification("Infinite Jump", Settings.InfJumpEnabled)
-    elseif input.KeyCode == Binds.AntiRecoil then
-        Settings.AntiRecoilEnabled = not Settings.AntiRecoilEnabled
-        if Settings.AntiRecoilEnabled then startAntiRecoil() else stopAntiRecoil() end
-        updateAntiRecoilVisual(Settings.AntiRecoilEnabled)
-        showNotification("Анти-Отдача", Settings.AntiRecoilEnabled)
-    elseif input.KeyCode == Binds.Triggerbot then
-        Settings.TriggerbotEnabled = not Settings.TriggerbotEnabled
-        updateTriggerVisual(Settings.TriggerbotEnabled)
-        showNotification("Triggerbot", Settings.TriggerbotEnabled)
-    elseif input.KeyCode == Binds.KillAura then
-        Settings.KillAuraEnabled = not Settings.KillAuraEnabled
-        updateKillAuraVisual(Settings.KillAuraEnabled)
-        showNotification("Kill Aura", Settings.KillAuraEnabled)
-    elseif input.KeyCode == Binds.SilentAim then
-        Settings.SilentAimEnabled = not Settings.SilentAimEnabled
-        updateSilentAimVisual(Settings.SilentAimEnabled)
-        showNotification("Silent Aim", Settings.SilentAimEnabled)
-    elseif input.KeyCode == Binds.AntiKnock then
-        Settings.AntiKnockbackEnabled = not Settings.AntiKnockbackEnabled
-        updateAntiKnockVisual(Settings.AntiKnockbackEnabled)
-        showNotification("Anti-Knockback", Settings.AntiKnockbackEnabled)
-    elseif input.KeyCode == Binds.AutoReload then
-        Settings.AutoReloadEnabled = not Settings.AutoReloadEnabled
-        updateAutoReloadVisual(Settings.AutoReloadEnabled)
-        showNotification("AutoReload", Settings.AutoReloadEnabled)
-    elseif input.KeyCode == Binds.InfStamina then
-        local newVal = not Settings.InfStaminaEnabled
-        if newVal then startInfStamina() else stopInfStamina() end
-        updateInfStaminaVisual(newVal)
-        showNotification("Infinite Stamina", newVal)
-    end
-end)
