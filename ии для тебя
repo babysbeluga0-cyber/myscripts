@@ -132,7 +132,7 @@ MainStroke.Parent = MainFrame
 local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -56, 0, 46)
 Title.BackgroundColor3 = THEME.panel
-Title.Text = "  PREMIUM HUB V15.1"
+Title.Text = "  PREMIUM HUB V15.3"
 Title.TextColor3 = THEME.text
 Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.Font = Enum.Font.GothamBold
@@ -694,49 +694,72 @@ if emergencyBV and emergencyBV.Parent then emergencyBV:Destroy(); emergencyBV = 
 end
 end)
 -- ======================================================
--- [[ INVISIBLE ]]
+-- [[ INVISIBLE — TRUE (ДРУГИЕ НЕ ВИДЯТ, ВСЕ ЧАСТИ) ]]
 -- ======================================================
 local invConn = nil
-local backupTransparency = {}
-local function stopInvisibleLogic()
-if invConn then invConn:Disconnect(); invConn = nil end
-local character = LocalPlayer.Character
-if character then
-for _, part in ipairs(character:GetDescendants()) do
-if (part:IsA("BasePart") or part:IsA("Decal")) and rawget(backupTransparency, part) ~= nil then
-part.Transparency = rawget(backupTransparency, part)
+local invisBackup = {}
+
+local function isVisiblePart(part)
+    return part:IsA("BasePart") or part:IsA("MeshPart") or part:IsA("Decal") or part:IsA("Texture")
 end
+
+local function setInvis(on)
+    Settings.InvisibleEnabled = on
+    local character = LocalPlayer.Character
+    if not character then return end
+
+    if on then
+        invisBackup = {}
+        for _, part in ipairs(character:GetDescendants()) do
+            if isVisiblePart(part) then
+                invisBackup[part] = part.Transparency
+                part.Transparency = 1
+            end
+        end
+    else
+        for part, orig in pairs(invisBackup) do
+            if part and part.Parent then
+                part.Transparency = orig
+            end
+        end
+        invisBackup = {}
+    end
 end
-local hum = character:FindFirstChildOfClass("Humanoid")
-if hum and not Settings.SpeedEnabled then hum.WalkSpeed = 16 end
-end
-backupTransparency = {}
-applyNoclipState(isNoclipActive())
-end
-local function startInvisibleLogic()
-local character = LocalPlayer.Character
-local root = character and character:FindFirstChild("HumanoidRootPart")
-local hum  = character and character:FindFirstChildOfClass("Humanoid")
-if not root or not hum then return end
-for _, part in ipairs(character:GetDescendants()) do
-if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
-rawset(backupTransparency, part, part.Transparency); part.Transparency = 0.5
-elseif part:IsA("Decal") then
-rawset(backupTransparency, part, part.Transparency); part.Transparency = 0.5
-end
-end
-invConn = RunService.RenderStepped:Connect(function()
-if not Settings.InvisibleEnabled then stopInvisibleLogic() return end
-if hum and hum.Parent and not Settings.SpeedEnabled then
-hum.WalkSpeed = Settings.InvisibleSpeed
-end
-end)
-applyNoclipState(isNoclipActive())
-end
+
 local function updateInvisibleState(forceState)
-Settings.InvisibleEnabled = forceState
-if Settings.InvisibleEnabled then startInvisibleLogic() else stopInvisibleLogic() end
+    Settings.InvisibleEnabled = forceState
+    if Settings.InvisibleEnabled then
+        setInvis(true)
+        if invConn then invConn:Disconnect() end
+        invConn = RunService.RenderStepped:Connect(function()
+            if not Settings.InvisibleEnabled then
+                if invConn then invConn:Disconnect(); invConn = nil end
+                return
+            end
+            local ch = LocalPlayer.Character
+            if ch then
+                for _, part in ipairs(ch:GetDescendants()) do
+                    if isVisiblePart(part) then
+                        if invisBackup[part] == nil then
+                            invisBackup[part] = part.Transparency
+                        end
+                        part.Transparency = 1
+                    end
+                end
+            end
+            local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+            if hum and not Settings.SpeedEnabled then
+                hum.WalkSpeed = Settings.InvisibleSpeed
+            end
+        end)
+    else
+        if invConn then invConn:Disconnect(); invConn = nil end
+        setInvis(false)
+        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        if hum and not Settings.SpeedEnabled then hum.WalkSpeed = 16 end
+    end
 end
+
 local function onSpeedToggle(v)
 Settings.SpeedEnabled = v
 if not v then
@@ -774,6 +797,11 @@ emergencyTriggered = false
 if emergencyBV then emergencyBV:Destroy(); emergencyBV = nil end
 origCanCollide = {}
 noclipWasActive = false
+invisBackup = {}
+if Settings.InvisibleEnabled then
+    task.wait(0.5)
+    setInvis(true)
+end
 local h = ch:WaitForChild("Humanoid", 5)
 if h then h.PlatformStand = false end
 end)
@@ -1684,7 +1712,7 @@ createSectionHeader("ℹ Информация", 5)
 local infoLabel = Instance.new("TextLabel")
 infoLabel.Size = UDim2.new(1, -10, 0, 80)
 infoLabel.BackgroundColor3 = THEME.panel
-infoLabel.Text = "  PREMIUM HUB V15.1 (Auto-Load & Auto-Save)\n  Pure No Recoil | Blackout Stamina & AutoReload | Fast KillAura\n  Все бинды (Backspace/Delete = очистить) | Insert = скрыть меню"
+infoLabel.Text = "  PREMIUM HUB V15.3 (TRUE Invisible — все части)\n  Pure No Recoil | Blackout Stamina & AutoReload | Fast KillAura\n  Все бинды (Backspace/Delete = очистить) | Insert = скрыть меню"
 infoLabel.TextColor3 = THEME.textDim
 infoLabel.Font = Enum.Font.Gotham
 infoLabel.TextSize = 12
