@@ -1,1095 +1,3013 @@
-local ws = workspace
+--[[
+	LOST FOREST: генератор первого биома
+	Тип: Script (не LocalScript)
+	Куда: ServerScriptService
+	Имя: LF_WorldGenerator
+
+	Создаёт всю карту сам. Чужие объекты не удаляет.
+	Toolbox, модели и Asset ID не используются.
+]]
+
+local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
-local StarterGui = game:GetService("StarterGui")
+local Workspace = game:GetService("Workspace")
+
+---------------------------------------------------------------------
+-- НАСТРОЙКИ
+---------------------------------------------------------------------
+local CONFIG = {
+	-- Все три числа должны быть кратны 4 (сетка воды Terrain)
+	Origin = Vector3.new(0, 64, 0),
+	Seed = 20270101,
+	-- Плотность леса: 1 = норма, 0.6 = для слабых устройств, 1.3 = гуще
+	Density = 1,
+	-- Тени от хвои у тропы: красиво, но нагружает слабые ПК
+	TreeShadows = true,
+}
+
+local ORIGIN = CONFIG.Origin
+local HALF_WIDTH = 200
+local Z_MIN, Z_MAX = -40, 1300
+local TERRAIN = Workspace.Terrain
+local rng = Random.new(CONFIG.Seed)
+
+-- Разрывы в земле: {начало, конец, тип}
+local GAPS = {
+	{ 152, 176, "water" },
+	{ 260, 332, "rope" },
+	{ 428, 520, "stumps" },
+	{ 620, 712, "platforms" },
+	{ 800, 880, "giant" },
+	{ 1120, 1168, "river" },
+}
+
+local CHECKPOINTS = { 110, 210, 370, 575, 750, 915, 1090, 1205 }
+local FINISH_Z = 1262
+
+local CHESTS = {
+	{ id = "grove", z = 390, dx = -100 },
+	{ id = "boulders", z = 570, dx = 110 },
+}
+
+---------------------------------------------------------------------
+-- МАРШРУТ
+---------------------------------------------------------------------
+local function rawPath(z)
+	return 30 * math.sin(z / 130) + 12 * math.sin(z / 55)
+end
+
+-- X тропы (локальный). Возле препятствий тропа выпрямляется.
+local function pathX(z)
+	local x = rawPath(z)
+	for _, gap in ipairs(GAPS) do
+		local a, b = gap[1] - 18, gap[2] + 18
+		local d = 0
+		if z < a then
+			d = a - z
+		elseif z > b then
+			d = z - b
+		end
+		local w = math.clamp(1 - d / 30, 0, 1)
+		x = x + (rawPath((gap[1] + gap[2]) / 2) - x) * w
+	end
+	return x
+end
+
+local function inGap(z, margin)
+	for _, gap in ipairs(GAPS) do
+		if z > gap[1] - margin and z < gap[2] + margin then
+			return true
+		end
+	end
+	return false
+end
+
+local function W(x, y, z)
+	return ORIGIN + Vector3.new(x, y, z)
+end
+
+local UP = Vector3.new(0, 1, 0)
+
+---------------------------------------------------------------------
+-- БАЗОВЫЕ ФУНКЦИИ
+---------------------------------------------------------------------
+local function make(className, props, parent)
+	local obj = Instance.new(className)
+	for key, value in pairs(props) do
+		obj[key] = value
+	end
+	obj.Parent = parent
+	return obj
+end
+
+local function basePart(className, props, parent)
+	local p = Instance.new(className)
+	p.Anchored = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Material = Enum.Material.SmoothPlastic
+	for key, value in pairs(props) do
+		p[key] = value
+	end
+	p.Parent = parent
+	return p
+end
+
+local function part(props, parent)
+	return basePart("Part", props, parent)
+end
+
+-- Декорация: без коллизий, касаний и лучей
+local function deco(p)
+	p.CanCollide = false
+	p.CanTouch = false
+	p.CanQuery = false
+	p.CastShadow = false
+	return p
+end
+
+local function block(size, cf, color, material, parent)
+	return part({ Size = size, CFrame = cf, Color = color, Material = material }, parent)
+end
+
+-- Цилиндр от точки a до точки b
+local function cylinder(a, b, diameter, color, material, parent)
+	local length = (b - a).Magnitude
+	return part({
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(length, diameter, diameter),
+		CFrame = CFrame.lookAt((a + b) / 2, b) * CFrame.Angles(0, math.rad(90), 0),
+		Color = color,
+		Material = material,
+	}, parent)
+end
+
+-- Эллипсоид (Part + SpecialMesh Sphere)
+local function blob(size, cf, color, material, parent)
+	local p = part({ Size = size, CFrame = cf, Color = color, Material = material }, parent)
+	make("SpecialMesh", { MeshType = Enum.MeshType.Sphere }, p)
+	return p
+end
+
+-- Плоский равнобедренный треугольник из двух WedgePart
+local function triangle(base, forward, right, length, width, thickness, color, material, parent)
+	for _, side in ipairs({ 1, -1 }) do
+		local vy = right * side
+		local vz = -forward
+		local vx = vy:Cross(vz)
+		local pos = base + forward * (length / 2) + right * (side * width / 4)
+		deco(basePart("WedgePart", {
+			Size = Vector3.new(thickness, width / 2, length),
+			CFrame = CFrame.fromMatrix(pos, vx, vy, vz),
+			Color = color,
+			Material = material,
+		}, parent))
+	end
+end
+
+-- Ветка: треугольная лапа под углом yaw, опущенная на pitch
+local function bough(origin, yaw, pitch, length, width, color, parent)
+	local flat = Vector3.new(math.cos(yaw), 0, math.sin(yaw))
+	local forward = flat * math.cos(pitch) - UP * math.sin(pitch)
+	local right = flat:Cross(UP).Unit
+	triangle(origin, forward, right, length, width, 0.25, color, Enum.Material.Grass, parent)
+end
+
+local function pick(list)
+	return list[rng:NextInteger(1, #list)]
+end
+
+local function jitter(amount)
+	return rng:NextNumber(-amount, amount)
+end
+
+local NEEDLES = {
+	Color3.fromRGB(52, 118, 62),
+	Color3.fromRGB(62, 134, 66),
+	Color3.fromRGB(74, 146, 70),
+	Color3.fromRGB(46, 108, 70),
+	Color3.fromRGB(88, 156, 68),
+}
+local BARK = {
+	Color3.fromRGB(104, 74, 50),
+	Color3.fromRGB(120, 86, 56),
+	Color3.fromRGB(92, 68, 50),
+}
+local MOSS = Color3.fromRGB(96, 150, 56)
+local STONE = {
+	Color3.fromRGB(128, 132, 126),
+	Color3.fromRGB(112, 116, 110),
+	Color3.fromRGB(144, 144, 134),
+}
+local WOOD = Color3.fromRGB(150, 108, 66)
+
+---------------------------------------------------------------------
+-- ШАБЛОНЫ РАСТЕНИЙ (клонируются: быстро и разнообразно)
+---------------------------------------------------------------------
+local function newTemplate()
+	local m = Instance.new("Model")
+	m.WorldPivot = CFrame.new()
+	return m
+end
+
+local function trunk(m, height, diameter, color)
+	local y = -1
+	local segments = 3
+	for i = 1, segments do
+		local top = height * i / segments
+		local d = diameter * (1 - (i - 1) * 0.27)
+		cylinder(Vector3.new(0, y, 0), Vector3.new(0, top, 0), d, color, Enum.Material.Wood, m)
+		y = top - 0.2
+	end
+end
+
+local function roots(m, diameter, color)
+	local count = 5
+	for i = 1, count do
+		local a = i / count * math.pi * 2 + jitter(0.3)
+		local dir = Vector3.new(math.cos(a), 0, math.sin(a))
+		local pos = dir * (diameter / 2 + 1) + Vector3.new(0, 0.7, 0)
+		basePart("WedgePart", {
+			Size = Vector3.new(0.7, 1.8, 2.6),
+			CFrame = CFrame.lookAt(pos, pos + dir),
+			Color = color,
+			Material = Enum.Material.Wood,
+		}, m)
+	end
+end
+
+local function barkAndMoss(m, diameter, color)
+	for i = 1, 4 do
+		local a = i * math.pi / 2 + jitter(0.5)
+		local r = diameter / 2
+		local pos = Vector3.new(math.cos(a) * r, rng:NextNumber(3, 7), math.sin(a) * r)
+		deco(block(Vector3.new(0.3, rng:NextNumber(3, 6), 0.3), CFrame.new(pos),
+			color:Lerp(Color3.new(0, 0, 0), 0.18), Enum.Material.Wood, m))
+	end
+	for i = 1, 3 do
+		local a = i * 2.1 + jitter(0.6)
+		local r = diameter / 2
+		local pos = Vector3.new(math.cos(a) * r, rng:NextNumber(0.3, 2.5), math.sin(a) * r)
+		deco(blob(Vector3.new(1.3, rng:NextNumber(0.8, 2), 1.3), CFrame.new(pos), MOSS, Enum.Material.Grass, m))
+	end
+end
+
+local function makeSpruce(height, tiers, branches, radius, detailed)
+	local m = newTemplate()
+	local bark = pick(BARK)
+	local diameter = height / 16
+	trunk(m, height * 0.9, diameter, bark)
+	if detailed then
+		roots(m, diameter, bark)
+		barkAndMoss(m, diameter, bark)
+	end
+	local main = pick(NEEDLES)
+	local start = height * 0.22
+	for t = 0, tiers - 1 do
+		local f = t / tiers
+		local y = start + (height - start) * f
+		local r = radius * (1 - f * 0.75)
+		local offset = t * 0.9 + jitter(0.3)
+		for b = 1, branches do
+			local yaw = offset + b / branches * math.pi * 2 + jitter(0.18)
+			local color = main:Lerp(pick(NEEDLES), 0.35):Lerp(Color3.new(1, 1, 0.6), f * 0.12)
+			bough(Vector3.new(0, y + jitter(0.5), 0), yaw, math.rad(rng:NextNumber(14, 32)),
+				r * rng:NextNumber(0.85, 1.15), r * 0.85, color, m)
+		end
+	end
+	-- Верхушка: две скрещённые вертикальные пластины
+	local top = Vector3.new(0, height * 0.86, 0)
+	triangle(top, UP, Vector3.new(1, 0, 0), height * 0.17, radius * 0.4, 0.2, main, Enum.Material.Grass, m)
+	triangle(top, UP, Vector3.new(0, 0, 1), height * 0.17, radius * 0.4, 0.2, main, Enum.Material.Grass, m)
+	return m
+end
+
+-- Лапа ели: основание опущено, кончик приподнят, по бокам веточки
+local function richBough(m, origin, yaw, length, color, sides)
+	local flat = Vector3.new(math.cos(yaw), 0, math.sin(yaw))
+	local right = flat:Cross(UP).Unit
+	local drop = math.rad(rng:NextNumber(16, 30))
+	local dir = flat * math.cos(drop) - UP * math.sin(drop)
+	local first = #m:GetChildren()
+	triangle(origin, dir, right, length * 0.82, length * 0.42, 0.2,
+		color:Lerp(Color3.new(0, 0, 0), 0.14), Enum.Material.Grass, m)
+	if CONFIG.TreeShadows then
+		local children = m:GetChildren()
+		for i = first + 1, #children do
+			children[i].CastShadow = true
+		end
+	end
+	local lift = drop - math.rad(rng:NextNumber(18, 30))
+	local tipDir = flat * math.cos(lift) - UP * math.sin(lift)
+	triangle(origin + dir * (length * 0.5), tipDir, right, length * 0.55, length * 0.26, 0.18,
+		color:Lerp(Color3.fromRGB(170, 205, 90), 0.22), Enum.Material.Grass, m)
+	if sides then
+		for _, side in ipairs({ -1, 1 }) do
+			local sideFlat = (flat * 0.7 + right * side * 0.72).Unit
+			local sideDir = (sideFlat * math.cos(drop) - UP * math.sin(drop + 0.12)).Unit
+			local sideRight = sideDir:Cross(UP).Unit
+			triangle(origin + dir * (length * rng:NextNumber(0.22, 0.38)), sideDir, sideRight,
+				length * 0.46, length * 0.22, 0.16, color:Lerp(pick(NEEDLES), 0.5), Enum.Material.Grass, m)
+		end
+	end
+end
+
+local function makeRealSpruce(height, radius)
+	local m = newTemplate()
+	local bark = pick(BARK)
+	local diameter = height / 17
+	-- ствол плавно сужается кверху
+	local segments = 6
+	for i = 1, segments do
+		local y0 = (i == 1) and -1 or (height * 0.92 * (i - 1) / segments - 0.15)
+		local y1 = height * 0.92 * i / segments
+		cylinder(Vector3.new(0, y0, 0), Vector3.new(0, y1, 0), diameter * (1 - (i - 1) * 0.15),
+			bark:Lerp(Color3.new(0, 0, 0), jitter(0.05) + 0.05), Enum.Material.Wood, m)
+	end
+	roots(m, diameter, bark)
+	barkAndMoss(m, diameter, bark)
+	-- сухие сучки под кроной
+	for i = 1, 5 do
+		local a = i * 2.3 + jitter(0.5)
+		local y = height * (0.07 + i * 0.026)
+		local from = Vector3.new(0, y, 0)
+		deco(cylinder(from, from + Vector3.new(math.cos(a) * 2.2, -0.5, math.sin(a) * 2.2), 0.22,
+			bark:Lerp(Color3.new(1, 1, 1), 0.12), Enum.Material.Wood, m))
+	end
+	local main = pick(NEEDLES)
+	local tiers = 10
+	local start = height * 0.2
+	for t = 0, tiers - 1 do
+		local f = t / tiers
+		local y = start + (height * 0.93 - start) * f
+		local r = radius * (1 - f * 0.8)
+		local offset = t * 1.25 + jitter(0.3)
+		local count = (t >= 7) and 4 or 5
+		for b = 1, count do
+			local yaw = offset + b / count * math.pi * 2 + jitter(0.24)
+			local color = main:Lerp(pick(NEEDLES), 0.3):Lerp(Color3.new(1, 1, 0.6), f * 0.12)
+			richBough(m, Vector3.new(0, y + jitter(0.8), 0), yaw, r * rng:NextNumber(0.82, 1.18), color, t < 6)
+		end
+	end
+	local top = Vector3.new(0, height * 0.88, 0)
+	for i = 0, 2 do
+		local a = i * math.pi / 3
+		triangle(top, UP, Vector3.new(math.cos(a), 0, math.sin(a)), height * 0.14, radius * 0.3, 0.15,
+			main, Enum.Material.Grass, m)
+	end
+	return m
+end
+
+-- Пучок хвои или листьев: веер острых пластин
+local function tuft(m, center, size, count, color)
+	local turn = jitter(3)
+	for i = 1, count do
+		local yaw = turn + i / count * math.pi * 2 + jitter(0.25)
+		bough(center + Vector3.new(0, jitter(0.3), 0), yaw, jitter(0.5) - 0.1,
+			size * rng:NextNumber(0.75, 1.15), size * 0.55,
+			color:Lerp(pick(NEEDLES), rng:NextNumber(0, 0.6)), m)
+	end
+end
+
+local function makePine(height)
+	local m = newTemplate()
+	local bark = Color3.fromRGB(146, 96, 62)
+	local diameter = height / 20
+	trunk(m, height * 0.93, diameter, bark)
+	roots(m, diameter, bark)
+	barkAndMoss(m, diameter, bark)
+	local main = pick(NEEDLES)
+	for i = 1, 11 do
+		local f = (i - 1) / 10
+		local y = height * (0.58 + f * 0.36)
+		local yaw = i * 2.4 + jitter(0.4)
+		local reach = (1 - f * 0.65) * height * 0.17
+		local dir = Vector3.new(math.cos(yaw), 0, math.sin(yaw))
+		local from = Vector3.new(0, y, 0)
+		local to = from + dir * reach + Vector3.new(0, rng:NextNumber(0, 2), 0)
+		deco(cylinder(from, to, 0.45, bark, Enum.Material.Wood, m))
+		tuft(m, to, reach * 0.65, 6, main)
+		tuft(m, from:Lerp(to, 0.55) + Vector3.new(jitter(1), 1.1, jitter(1)), reach * 0.45, 4, main)
+	end
+	tuft(m, Vector3.new(0, height * 0.95, 0), 3.5, 6, main)
+	return m
+end
+
+local function makeSnag(height)
+	local m = newTemplate()
+	local color = Color3.fromRGB(140, 122, 100)
+	trunk(m, height, 1.8, color)
+	for i = 1, 4 do
+		local from = Vector3.new(0, height * (0.3 + i * 0.14), 0)
+		local a = i * 1.9
+		local to = from + Vector3.new(math.cos(a) * 4, rng:NextNumber(1, 3), math.sin(a) * 4)
+		deco(cylinder(from, to, 0.5, color, Enum.Material.Wood, m))
+	end
+	return m
+end
+
+local function makeFern()
+	local m = newTemplate()
+	local color = Color3.fromRGB(78, 158, 66)
+	for i = 1, 7 do
+		local yaw = i / 7 * math.pi * 2 + jitter(0.3)
+		bough(Vector3.new(0, 0.3, 0), yaw, -rng:NextNumber(0.25, 0.75),
+			rng:NextNumber(2.2, 3.4), 1.1, color:Lerp(pick(NEEDLES), 0.3), m)
+	end
+	return m
+end
+
+local function makeBush()
+	local m = newTemplate()
+	local main = pick(NEEDLES):Lerp(Color3.fromRGB(120, 180, 70), 0.4)
+	for _ = 1, 4 do
+		local at = Vector3.new(jitter(1.3), rng:NextNumber(0.8, 2), jitter(1.3))
+		deco(cylinder(Vector3.new(0, 0, 0), at, 0.18, BARK[1], Enum.Material.Wood, m))
+		tuft(m, at, rng:NextNumber(1.3, 2), 5, main)
+	end
+	for _ = 1, 4 do
+		deco(part({
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.new(0.35, 0.35, 0.35),
+			CFrame = CFrame.new(jitter(2), rng:NextNumber(1.5, 2.8), jitter(2)),
+			Color = Color3.fromRGB(196, 52, 60),
+		}, m))
+	end
+	return m
+end
+
+local function makeGrass()
+	local m = newTemplate()
+	for _ = 1, 7 do
+		local h = rng:NextNumber(0.9, 2)
+		deco(basePart("WedgePart", {
+			Size = Vector3.new(0.12, h, 0.4),
+			CFrame = CFrame.new(jitter(1.1), h / 2 - 0.1, jitter(1.1))
+				* CFrame.Angles(jitter(0.3), jitter(3.14), jitter(0.3)),
+			Color = Color3.fromRGB(104, 170, 62):Lerp(Color3.fromRGB(150, 188, 78), rng:NextNumber()),
+			Material = Enum.Material.Grass,
+		}, m))
+	end
+	return m
+end
+
+local function makeFlowers(color)
+	local m = newTemplate()
+	for _ = 1, 5 do
+		local h = rng:NextNumber(0.8, 1.5)
+		local x, z = jitter(1.5), jitter(1.5)
+		deco(block(Vector3.new(0.12, h, 0.12), CFrame.new(x, h / 2, z), MOSS, Enum.Material.Grass, m))
+		deco(blob(Vector3.new(0.65, 0.25, 0.65), CFrame.new(x, h + 0.05, z), color, Enum.Material.SmoothPlastic, m))
+		deco(blob(Vector3.new(0.25, 0.25, 0.25), CFrame.new(x, h + 0.2, z),
+			Color3.fromRGB(255, 214, 70), Enum.Material.SmoothPlastic, m))
+	end
+	return m
+end
+
+local function makeMushrooms(color)
+	local m = newTemplate()
+	for _ = 1, 3 do
+		local h = rng:NextNumber(0.6, 1.6)
+		local x, z = jitter(1.2), jitter(1.2)
+		deco(cylinder(Vector3.new(x, 0, z), Vector3.new(x, h, z), h * 0.3,
+			Color3.fromRGB(232, 222, 196), Enum.Material.SmoothPlastic, m))
+		deco(blob(Vector3.new(h * 1.2, h * 0.6, h * 1.2), CFrame.new(x, h, z), color, Enum.Material.SmoothPlastic, m))
+		for k = 1, 3 do
+			local a = k * 2.1
+			deco(blob(Vector3.new(0.18, 0.12, 0.18),
+				CFrame.new(x + math.cos(a) * h * 0.28, h + h * 0.27, z + math.sin(a) * h * 0.28),
+				Color3.fromRGB(250, 246, 230), Enum.Material.SmoothPlastic, m))
+		end
+	end
+	return m
+end
+
+local function makeBoulder()
+	local m = newTemplate()
+	local color = pick(STONE)
+	block(Vector3.new(4, 3, 3.5), CFrame.new(0, 1, 0) * CFrame.Angles(jitter(0.4), jitter(3), jitter(0.4)),
+		color, Enum.Material.Slate, m)
+	block(Vector3.new(2.6, 2.4, 2.8), CFrame.new(1.8, 0.7, 0.8) * CFrame.Angles(jitter(0.6), jitter(3), jitter(0.6)),
+		color:Lerp(pick(STONE), 0.6), Enum.Material.Slate, m)
+	deco(blob(Vector3.new(3.2, 1, 3), CFrame.new(-0.2, 2.5, 0), MOSS, Enum.Material.Grass, m))
+	return m
+end
+
+local function makeLog()
+	local m = newTemplate()
+	local bark = pick(BARK)
+	cylinder(Vector3.new(-6, 1, 0), Vector3.new(6, 1.2, 0), 2.2, bark, Enum.Material.Wood, m)
+	for i = 1, 3 do
+		deco(blob(Vector3.new(2.4, 0.8, 1.6), CFrame.new(-4 + i * 2.2, 2.05, jitter(0.3)), MOSS, Enum.Material.Grass, m))
+	end
+	deco(cylinder(Vector3.new(2, 1.5, 0), Vector3.new(4, 3.6, 1.5), 0.5, bark, Enum.Material.Wood, m))
+	deco(cylinder(Vector3.new(-3, 1.5, 0), Vector3.new(-4, 3, -1.6), 0.4, bark, Enum.Material.Wood, m))
+	return m
+end
+
+local function makeStump()
+	local m = newTemplate()
+	local bark = pick(BARK)
+	cylinder(Vector3.new(0, -0.5, 0), Vector3.new(0, 2, 0), 2.8, bark, Enum.Material.Wood, m)
+	cylinder(Vector3.new(0, 2, 0), Vector3.new(0, 2.15, 0), 2.3, Color3.fromRGB(196, 158, 106), Enum.Material.WoodPlanks, m)
+	roots(m, 2.8, bark)
+	return m
+end
+
+---------------------------------------------------------------------
+-- ПАПКИ МИРА
+---------------------------------------------------------------------
+local function findWorld()
+	for _, child in ipairs(Workspace:GetChildren()) do
+		if child:GetAttribute("LF_World") == true then
+			return child
+		end
+	end
+	return nil
+end
+
+local world = findWorld()
+
+---------------------------------------------------------------------
+-- ОСВЕЩЕНИЕ И ВОДА (выполняются и для сохранённой копии карты)
+---------------------------------------------------------------------
+local function getOrMake(className, name, parent)
+	local existing = parent:FindFirstChildOfClass(className)
+	if existing then
+		return existing
+	end
+	return make(className, { Name = name }, parent)
+end
+
+local function setupLighting()
+	Lighting.ClockTime = 10.4
+	Lighting.GeographicLatitude = 45
+	Lighting.Brightness = 2.6
+	Lighting.Ambient = Color3.fromRGB(96, 108, 96)
+	Lighting.OutdoorAmbient = Color3.fromRGB(142, 156, 144)
+	Lighting.GlobalShadows = true
+	Lighting.ShadowSoftness = 0.25
+	Lighting.EnvironmentDiffuseScale = 1
+	Lighting.EnvironmentSpecularScale = 0.7
+
+	local atmosphere = getOrMake("Atmosphere", "LF_Atmosphere", Lighting)
+	atmosphere.Density = 0.32
+	atmosphere.Offset = 0.2
+	atmosphere.Color = Color3.fromRGB(200, 224, 205)
+	atmosphere.Decay = Color3.fromRGB(118, 152, 124)
+	atmosphere.Glare = 0.2
+	atmosphere.Haze = 1.5
+
+	local color = Lighting:FindFirstChild("LF_Color")
+		or make("ColorCorrectionEffect", { Name = "LF_Color" }, Lighting)
+	color.Saturation = 0.14
+	color.Contrast = 0.07
+	color.TintColor = Color3.fromRGB(255, 250, 240)
+
+	local rays = getOrMake("SunRaysEffect", "LF_SunRays", Lighting)
+	rays.Intensity = 0.08
+	rays.Spread = 0.7
+
+	local bloom = getOrMake("BloomEffect", "LF_Bloom", Lighting)
+	bloom.Intensity = 0.3
+	bloom.Size = 20
+	bloom.Threshold = 1.6
+
+	local clouds = getOrMake("Clouds", "LF_Clouds", TERRAIN)
+	clouds.Cover = 0.55
+	clouds.Density = 0.25
+end
+
+local function fillWater()
+	for _, gap in ipairs(GAPS) do
+		if gap[3] == "water" or gap[3] == "river" then
+			local region = Region3.new(W(-HALF_WIDTH, -12, gap[1]), W(HALF_WIDTH, -4, gap[2])):ExpandToGrid(4)
+			-- Заменяется только воздух: существующий Terrain не трогаем
+			TERRAIN:ReplaceMaterial(region, 4, Enum.Material.Air, Enum.Material.Water)
+		end
+	end
+	TERRAIN.WaterColor = Color3.fromRGB(58, 146, 150)
+	TERRAIN.WaterTransparency = 0.65
+	TERRAIN.WaterWaveSize = 0.1
+	TERRAIN.WaterReflectance = 0.3
+end
+
+setupLighting()
+fillWater()
+
+if world then
+	if world:GetAttribute("Ready") then
+		print("[Lost Forest] Найдена готовая карта, повторная генерация не нужна.")
+		return
+	end
+	warn("[Lost Forest] Найдена незавершённая карта. Удалите папку " .. world.Name .. " вручную.")
+	return
+end
+
+world = Instance.new("Folder")
+world.Name = Workspace:FindFirstChild("LostForestWorld") and "LostForestWorld_Generated" or "LostForestWorld"
+world:SetAttribute("LF_World", true)
+world:SetAttribute("Ready", false)
+world:SetAttribute("Origin", ORIGIN)
+world:SetAttribute("MaxCheckpoint", #CHECKPOINTS)
+world:SetAttribute("Weather", "clear")
+world.Parent = Workspace
+
+local function folder(name)
+	return make("Folder", { Name = name }, world)
+end
+
+local groundF = folder("Ground")
+local trailF = folder("Trail")
+local forestF = folder("Forest")
+local decorF = folder("Decor")
+local obstacleF = folder("Obstacles")
+local gameplayF = folder("Gameplay")
+local eventF = folder("Events")
+
+local made = 0
+local function breathe()
+	made = made + 1
+	if made % 40 == 0 then
+		task.wait()
+	end
+end
+
+---------------------------------------------------------------------
+-- ЗЕМЛЯ И ОВРАГИ
+---------------------------------------------------------------------
+local function buildGroundSection(z0, z1)
+	local rows = math.ceil((z1 - z0) / 20)
+	local depth = (z1 - z0) / rows
+	for row = 0, rows - 1 do
+		for col = 0, 19 do
+			local x = -HALF_WIDTH + col * 20 + 10
+			local z = z0 + depth * (row + 0.5)
+			local n = math.clamp(math.noise(x / 55, z / 55, 0.37) + 0.5, 0, 1)
+			block(Vector3.new(20, 40, depth), CFrame.new(W(x, -20, z)),
+				Color3.fromRGB(72, 124, 52):Lerp(Color3.fromRGB(112, 158, 64), n),
+				Enum.Material.Grass, groundF)
+			breathe()
+		end
+	end
+end
+
+local function cliffFace(z, direction)
+	for x = -HALF_WIDTH + 8, HALF_WIDTH - 8, 16 do
+		local h = rng:NextNumber(10, 24)
+		block(Vector3.new(17, h, 3), CFrame.new(W(x, -1 - h / 2 - jitter(0.4) - 0.5, z + direction * rng:NextNumber(0.2, 1.2))),
+			pick(STONE), Enum.Material.Slate, groundF)
+		breathe()
+	end
+end
+
+local function killZone(z0, z1)
+	local k = block(Vector3.new(HALF_WIDTH * 2, 4, z1 - z0), CFrame.new(W(0, -30, (z0 + z1) / 2)),
+		Color3.fromRGB(0, 0, 0), Enum.Material.SmoothPlastic, gameplayF)
+	k.Name = "KillZone"
+	k.Transparency = 1
+	k.CanCollide = false
+	CollectionService:AddTag(k, "LF_Kill")
+end
+
+do
+	local from = Z_MIN
+	for _, gap in ipairs(GAPS) do
+		buildGroundSection(from, gap[1])
+		from = gap[2]
+	end
+	buildGroundSection(from, Z_MAX)
+end
+
+for _, gap in ipairs(GAPS) do
+	local z0, z1, kind = gap[1], gap[2], gap[3]
+	local isWater = kind == "water" or kind == "river"
+	-- Дно
+	block(Vector3.new(HALF_WIDTH * 2, 4, z1 - z0), CFrame.new(W(0, isWater and -14 or -42, (z0 + z1) / 2)),
+		isWater and Color3.fromRGB(150, 138, 100) or Color3.fromRGB(66, 82, 58),
+		isWater and Enum.Material.Sand or Enum.Material.Ground, groundF)
+	if isWater then
+		-- Пологие берега, чтобы можно было выйти из воды
+		basePart("WedgePart", {
+			Size = Vector3.new(HALF_WIDTH * 2, 11.8, 8),
+			CFrame = CFrame.new(W(0, -6.1, z0 + 4)) * CFrame.Angles(0, math.pi, 0),
+			Color = Color3.fromRGB(128, 116, 80),
+			Material = Enum.Material.Ground,
+		}, groundF)
+		basePart("WedgePart", {
+			Size = Vector3.new(HALF_WIDTH * 2, 11.8, 8),
+			CFrame = CFrame.new(W(0, -6.1, z1 - 4)),
+			Color = Color3.fromRGB(128, 116, 80),
+			Material = Enum.Material.Ground,
+		}, groundF)
+	else
+		cliffFace(z0, 1)
+		cliffFace(z1, -1)
+		killZone(z0, z1)
+	end
+end
+
+-- Невидимые границы и холмы по краям
+do
+	local walls = {
+		{ Vector3.new(2, 200, Z_MAX - Z_MIN), W(-HALF_WIDTH - 1, 60, (Z_MIN + Z_MAX) / 2) },
+		{ Vector3.new(2, 200, Z_MAX - Z_MIN), W(HALF_WIDTH + 1, 60, (Z_MIN + Z_MAX) / 2) },
+		{ Vector3.new(HALF_WIDTH * 2, 200, 2), W(0, 60, Z_MIN - 1) },
+		{ Vector3.new(HALF_WIDTH * 2, 200, 2), W(0, 60, Z_MAX + 1) },
+	}
+	for _, info in ipairs(walls) do
+		local wall = block(info[1], CFrame.new(info[2]), Color3.new(1, 1, 1), Enum.Material.SmoothPlastic, groundF)
+		wall.Name = "Boundary"
+		wall.Transparency = 1
+		wall.CastShadow = false
+		wall.CanQuery = false
+	end
+	for z = Z_MIN + 20, Z_MAX - 20, 44 do
+		if not inGap(z, 30) then
+			for _, side in ipairs({ -1, 1 }) do
+				blob(Vector3.new(50, rng:NextNumber(30, 56), 60), CFrame.new(W(side * (HALF_WIDTH + 4), -2, z)),
+					Color3.fromRGB(76, 130, 58), Enum.Material.Grass, groundF).CanCollide = false
+			end
+		end
+	end
+end
+
+---------------------------------------------------------------------
+-- ТРОПА
+---------------------------------------------------------------------
+-- Горизонтальный прямоугольный треугольник: угол r, катеты a и b
+local function flatTriangle(r, a, b, color)
+	local vy = a.Unit
+	local vz = -b.Unit
+	basePart("WedgePart", {
+		Size = Vector3.new(0.4, a.Magnitude, b.Magnitude),
+		CFrame = CFrame.fromMatrix(r + a / 2 + b / 2, vy:Cross(vz), vy, vz),
+		Color = color,
+		Material = Enum.Material.Ground,
+	}, trailF)
+end
+
+-- Кусок тропы: параллелограмм без щелей и наложений
+local function trailPiece(z0, z1, color)
+	local width = 11
+	local x0 = pathX(z0) - width / 2
+	local dx = pathX(z1) - pathX(z0)
+	local d = z1 - z0
+	local left, right = x0 + math.max(dx, 0), x0 + width + math.min(dx, 0)
+	block(Vector3.new(right - left, 0.4, d), CFrame.new(W((left + right) / 2, 0, (z0 + z1) / 2)),
+		color, Enum.Material.Ground, trailF)
+	local zero = Vector3.new(0, 0, d)
+	if dx > 0.05 then
+		flatTriangle(W(x0 + dx, 0, z0), Vector3.new(-dx, 0, 0), zero, color)
+		flatTriangle(W(x0 + width, 0, z1), Vector3.new(dx, 0, 0), -zero, color)
+	elseif dx < -0.05 then
+		flatTriangle(W(x0, 0, z1), Vector3.new(dx, 0, 0), -zero, color)
+		flatTriangle(W(x0 + width + dx, 0, z0), Vector3.new(-dx, 0, 0), zero, color)
+	end
+end
+
+for z = Z_MIN + 12, FINISH_Z - 14, 4 do
+	if not inGap(z, 2) then
+		trailPiece(z - 2, z + 2, Color3.fromRGB(146, 115, 79):Lerp(Color3.fromRGB(132, 104, 72),
+			math.clamp(math.noise(z / 17, 0.5, 0.2) + 0.5, 0, 1)))
+		for _, side in ipairs({ -1, 1 }) do
+			if rng:NextNumber() < 0.6 then
+				deco(blob(Vector3.new(rng:NextNumber(0.8, 1.8), 0.8, rng:NextNumber(0.8, 1.8)),
+					CFrame.new(W(pathX(z) + side * rng:NextNumber(5.4, 6.4), 0.15, z + jitter(1.8))),
+					pick(STONE), Enum.Material.Slate, trailF))
+			end
+		end
+		breathe()
+	end
+end
+
+---------------------------------------------------------------------
+-- МОНЕТЫ, КРИСТАЛЛЫ, СУНДУКИ
+---------------------------------------------------------------------
+local coinCount, crystalCount = 0, 0
+
+local function coin(x, y, z)
+	coinCount = coinCount + 1
+	local c = part({
+		Name = "Coin",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.35, 2.1, 2.1),
+		CFrame = CFrame.new(W(x, y, z)),
+		Color = Color3.fromRGB(255, 202, 48),
+		Material = Enum.Material.Metal,
+		Reflectance = 0.25,
+		CanCollide = false,
+		CastShadow = false,
+	}, gameplayF)
+	c:SetAttribute("Id", "c" .. coinCount)
+	CollectionService:AddTag(c, "LF_Coin")
+end
+
+local function crystal(x, y, z)
+	crystalCount = crystalCount + 1
+	local c = part({
+		Name = "Crystal",
+		Size = Vector3.new(1.3, 2.4, 1.3),
+		CFrame = CFrame.new(W(x, y, z)) * CFrame.Angles(0, math.rad(45), 0),
+		Color = Color3.fromRGB(80, 220, 255),
+		Material = Enum.Material.Neon,
+		Transparency = 0.15,
+		CanCollide = false,
+		CastShadow = false,
+	}, gameplayF)
+	make("PointLight", { Color = c.Color, Range = 9, Brightness = 1.2 }, c)
+	c:SetAttribute("Id", "k" .. crystalCount)
+	CollectionService:AddTag(c, "LF_Crystal")
+end
+
+local function chest(id, x, y, z, yaw)
+	local model = make("Model", { Name = "Chest_" .. id }, gameplayF)
+	local cf = CFrame.new(W(x, y, z)) * CFrame.Angles(0, yaw, 0)
+	local brown = Color3.fromRGB(128, 80, 40)
+	local gold = Color3.fromRGB(236, 186, 60)
+	local body = block(Vector3.new(4, 2, 2.6), cf * CFrame.new(0, 1, 0), brown, Enum.Material.WoodPlanks, model)
+	body.Name = "Body"
+	for _, dx in ipairs({ -1.4, 1.4 }) do
+		deco(block(Vector3.new(0.4, 2.1, 2.7), cf * CFrame.new(dx, 1, 0), gold, Enum.Material.Metal, model))
+	end
+	local lid = block(Vector3.new(4.1, 0.9, 2.7), cf * CFrame.new(0, 2.45, 0), brown:Lerp(gold, 0.15),
+		Enum.Material.WoodPlanks, model)
+	lid.Name = "Lid"
+	lid.CanCollide = false
+	lid:SetAttribute("Closed", lid.CFrame)
+	deco(block(Vector3.new(0.6, 0.8, 0.3), cf * CFrame.new(0, 1.8, -1.45), gold, Enum.Material.Metal, model))
+	local prompt = make("ProximityPrompt", {
+		ActionText = "Открыть",
+		ObjectText = "Секретный сундук",
+		HoldDuration = 0.8,
+		MaxActivationDistance = 10,
+		RequiresLineOfSight = false,
+	}, body)
+	prompt.Name = "OpenPrompt"
+	body:SetAttribute("Id", id)
+	CollectionService:AddTag(body, "LF_Chest")
+end
+
+for z = 30, FINISH_Z - 30, 22 do
+	if not inGap(z, 6) then
+		coin(pathX(z) + math.sin(z) * 3, 2.6, z)
+	end
+end
+for _, z in ipairs({ 80, 235, 400, 600, 735, 900, 1040, 1185 }) do
+	crystal(pathX(z) - 4, 3, z)
+end
+
+---------------------------------------------------------------------
+-- ПРЕПЯТСТВИЯ
+---------------------------------------------------------------------
+local function mover(p, kind, amp, speed, phase)
+	p:SetAttribute("Base", p.CFrame)
+	p:SetAttribute("Kind", kind)
+	p:SetAttribute("Amp", amp)
+	p:SetAttribute("Speed", speed)
+	p:SetAttribute("Phase", phase)
+	CollectionService:AddTag(p, "LF_Mover")
+	return p
+end
+
+local function sign(x, z, text)
+	local post = block(Vector3.new(0.5, 4, 0.5), CFrame.new(W(x, 2, z)), WOOD, Enum.Material.Wood, decorF)
+	post.CanCollide = false
+	local board = block(Vector3.new(8, 3, 0.4), CFrame.new(W(x, 5.4, z)), WOOD, Enum.Material.WoodPlanks, decorF)
+	board.CanCollide = false
+	local gui = make("SurfaceGui", {
+		Face = Enum.NormalId.Front,
+		SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud,
+		PixelsPerStud = 40,
+	}, board)
+	make("TextLabel", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = text,
+		TextColor3 = Color3.fromRGB(255, 244, 214),
+		TextScaled = true,
+		Font = Enum.Font.GothamBold,
+	}, gui)
+end
+
+-- 1) Деревянный арочный мост через ручей (152..176)
+do
+	local x = pathX(164)
+	local steps = 13
+	for i = 0, steps - 1 do
+		local z = 151 + i * 2 + 1
+		local h = math.sin((i + 0.5) / steps * math.pi) * 2
+		block(Vector3.new(9, 0.6, 2), CFrame.new(W(x, h, z)), WOOD:Lerp(pick(BARK), 0.3),
+			Enum.Material.WoodPlanks, obstacleF)
+		for _, side in ipairs({ -4.2, 4.2 }) do
+			block(Vector3.new(0.5, 3, 0.5), CFrame.new(W(x + side, h + 1.8, z)), BARK[1], Enum.Material.Wood, obstacleF)
+			block(Vector3.new(0.4, 0.4, 2), CFrame.new(W(x + side, h + 3.3, z)), BARK[2], Enum.Material.Wood, obstacleF)
+		end
+	end
+	sign(x + 9, 142, "Лесной ручей")
+end
+
+-- 2) Раскачивающийся подвесной мост (260..332)
+do
+	local x = pathX(296)
+	local rope = Color3.fromRGB(186, 156, 104)
+	for k = 0, 13 do
+		if k ~= 4 and k ~= 9 then
+			local z = 262.6 + k * 5.2
+			local amp = 0.3 + 1.5 * math.sin((k + 0.5) / 14 * math.pi)
+			local phase = k * 0.3
+			mover(block(Vector3.new(8, 0.6, 4), CFrame.new(W(x, 0, z)), WOOD:Lerp(pick(BARK), 0.4),
+				Enum.Material.WoodPlanks, obstacleF), "sway", amp, 1.3, phase)
+			for _, side in ipairs({ -3.7, 3.7 }) do
+				local post = block(Vector3.new(0.3, 3, 0.3), CFrame.new(W(x + side, 1.8, z)), BARK[1],
+					Enum.Material.Wood, obstacleF)
+				post.CanCollide = false
+				mover(post, "sway", amp, 1.3, phase)
+				local rail = block(Vector3.new(0.25, 0.25, 4.4), CFrame.new(W(x + side, 3.4, z)), rope,
+					Enum.Material.Fabric, obstacleF)
+				rail.CanCollide = false
+				mover(rail, "sway", amp, 1.3, phase)
+			end
+		end
+	end
+	for _, z in ipairs({ 258, 334 }) do
+		for _, side in ipairs({ -5, 5 }) do
+			cylinder(W(x + side, -2, z), W(x + side, 8, z), 1.4, BARK[1], Enum.Material.Wood, obstacleF)
+		end
+	end
+	sign(x + 11, 252, "Шаткий мост")
+	for _, k in ipairs({ 1, 6, 11 }) do
+		coin(x, 3, 262.6 + k * 5.2)
+	end
+end
+
+-- 3) Прыжки по высоким пням (428..520)
+do
+	local x = pathX(474)
+	local heights = { 0.5, 1, 1.5, 2, 2.5, 2, 1.5, 1, 0.5 }
+	for i, h in ipairs(heights) do
+		local z = 434 + (i - 1) * 9
+		local sx = x + ((i % 2 == 0) and 3 or -3)
+		cylinder(W(sx, -40, z), W(sx, h, z), 6, pick(BARK), Enum.Material.Wood, obstacleF)
+		cylinder(W(sx, h, z), W(sx, h + 0.2, z), 5.4, Color3.fromRGB(196, 158, 106), Enum.Material.WoodPlanks, obstacleF)
+		deco(blob(Vector3.new(2.6, 1.6, 2.6), CFrame.new(W(sx + 2.5, h - 3, z)), MOSS, Enum.Material.Grass, obstacleF))
+		if i % 2 == 1 then
+			coin(sx, h + 3, z)
+		end
+	end
+	cylinder(W(x, -1, 511), W(x, -1, 523), 3, BARK[2], Enum.Material.Wood, obstacleF)
+	sign(x + 11, 420, "Старые пни")
+end
+
+-- 4) Движущиеся платформы (620..712)
+do
+	local x = pathX(666)
+	for k = 0, 5 do
+		local z = 628 + k * 15.2
+		local p = block(Vector3.new(10, 1, 10), CFrame.new(W(x, -0.5, z)), WOOD, Enum.Material.WoodPlanks, obstacleF)
+		p.Name = "MovingPlatform"
+		mover(p, "slide", 9, 0.9, k * 0.9)
+		coin(x, 3, z)
+	end
+	sign(x + 14, 610, "Плавучие настилы")
+end
+
+-- 5) Гигантское дерево (800..880)
+do
+	local x = pathX(840)
+	local tx, tz = x + 20, 840
+	local bark = BARK[1]
+	cylinder(W(tx, -42, tz), W(tx, 46, tz), 10, bark, Enum.Material.Wood, obstacleF)
+	cylinder(W(tx, 45.8, tz), W(tx, 78, tz), 7, bark, Enum.Material.Wood, obstacleF)
+	for t = 0, 8 do
+		local y = 46 + t * 4.5
+		for b = 1, 8 do
+			bough(W(tx, y + jitter(0.6), tz), b / 8 * math.pi * 2 + t * 0.7 + jitter(0.1),
+				math.rad(rng:NextNumber(12, 24)), 24 - t * 2.2, 13 - t * 1.1,
+				pick(NEEDLES), decorF)
+		end
+	end
+
+	-- Лестница, по которой персонаж реально лазит
+	basePart("TrussPart", {
+		Size = Vector3.new(2, 24, 2),
+		CFrame = CFrame.new(W(x, 12, 793)),
+		Color = BARK[2],
+		Material = Enum.Material.Wood,
+	}, obstacleF)
+	block(Vector3.new(10, 1, 12), CFrame.new(W(x, 23.5, 800)), WOOD, Enum.Material.WoodPlanks, obstacleF)
+
+	-- {z, смещение по x, высота верха, размер}
+	local decks = {
+		{ 813.5, 0, 24, 7 }, { 825, 2, 25.5, 7 }, { 836.5, -2, 27, 7 },
+		{ 848, 0, 25, 7 }, { 859.5, -2, 21, 7 }, { 871, 0, 16, 7 },
+	}
+	for i, d in ipairs(decks) do
+		local pos = W(x + d[2], d[3] - 0.5, d[1])
+		block(Vector3.new(d[4], 1, d[4]), CFrame.new(pos), WOOD, Enum.Material.WoodPlanks, obstacleF)
+		deco(cylinder(W(tx, d[3] - 7, tz), pos - Vector3.new(0, 0.6, 0), 1.4, bark, Enum.Material.Wood, obstacleF))
+		if i % 2 == 1 then
+			coin(x + d[2], d[3] + 3, d[1])
+		end
+	end
+
+	-- Секретная площадка с сундуком
+	block(Vector3.new(7, 1, 7), CFrame.new(W(x + 9, 28.5, 848)), WOOD:Lerp(MOSS, 0.3),
+		Enum.Material.WoodPlanks, obstacleF)
+	deco(cylinder(W(tx, 20, tz), W(x + 9, 28, 848), 1.2, bark, Enum.Material.Wood, obstacleF))
+	chest("giant", x + 9, 29, 849, math.rad(-90))
+	crystal(x + 9, 32, 845.5)
+	sign(x - 10, 786, "Дерево-великан")
+end
+
+-- 6) Каменное ущелье с камнепадом (940..1060)
+do
+	local function rock(x, y, z, size)
+		block(size, CFrame.new(W(x, y, z)) * CFrame.Angles(jitter(0.08), jitter(0.15), jitter(0.08)),
+			pick(STONE), Enum.Material.Slate, obstacleF)
+		breathe()
+	end
+	for z = 944, 1056, 8 do
+		for _, side in ipairs({ -1, 1 }) do
+			local h = rng:NextNumber(17, 25)
+			rock(pathX(z) + side * 14, h / 2 - 1, z, Vector3.new(6, h, 9.5))
+			deco(blob(Vector3.new(6, 2, 8), CFrame.new(W(pathX(z) + side * 14, h - 1, z)), MOSS,
+				Enum.Material.Grass, decorF))
+		end
+	end
+	-- Каменная гряда: обойти ущелье нельзя
+	local zg = 944
+	local cx = pathX(zg)
+	for _, side in ipairs({ -1, 1 }) do
+		local edge = cx + side * 16
+		local limit = side * HALF_WIDTH
+		local length = math.abs(limit - edge)
+		local count = math.ceil(length / 12)
+		for i = 0, count - 1 do
+			local x = edge + side * (length / count) * (i + 0.5)
+			local h = rng:NextNumber(18, 26)
+			rock(x, h / 2 - 1, zg, Vector3.new(length / count + 1.5, h, 8))
+		end
+	end
+	for z = 952, 1048, 24 do
+		local zone = block(Vector3.new(18, 2, 20), CFrame.new(W(pathX(z), 34, z)), Color3.new(1, 0, 0),
+			Enum.Material.SmoothPlastic, eventF)
+		zone.Name = "RockZone"
+		zone.Transparency = 1
+		zone.CanCollide = false
+		zone.CanTouch = false
+		zone.CanQuery = false
+		CollectionService:AddTag(zone, "LF_RockZone")
+	end
+	sign(pathX(930) + 9, 930, "Осторожно: камнепад!")
+end
+
+-- 7) Разрушенный мост, водопад и тайная пещера (1120..1168)
+do
+	local x = pathX(1144)
+	for _, seg in ipairs({ { 1118, 1128 }, { 1133, 1140 }, { 1145, 1152 }, { 1157, 1170 } }) do
+		local zc = (seg[1] + seg[2]) / 2
+		block(Vector3.new(9, 1, seg[2] - seg[1]), CFrame.new(W(x, 0.55, zc)), WOOD:Lerp(MOSS, 0.2),
+			Enum.Material.WoodPlanks, obstacleF)
+		for _, side in ipairs({ -4, 4 }) do
+			cylinder(W(x + side, -12, zc), W(x + side, 0.2, zc), 1.2, BARK[1], Enum.Material.Wood, obstacleF)
+		end
+		coin(x, 3.5, zc)
+	end
+
+	-- Скала у западного края
+	for z = 1114, 1174, 10 do
+		for y = -12, 34, 11 do
+			block(Vector3.new(rng:NextNumber(9, 12), 12, 11), CFrame.new(W(-195 + jitter(1), y + 5, z + jitter(1))),
+				pick(STONE), Enum.Material.Slate, obstacleF)
+		end
+		breathe()
+	end
+	-- Пещера: пол, стенки, свод
+	block(Vector3.new(12, 9, 20), CFrame.new(W(-184, -7.5, 1144)), STONE[2], Enum.Material.Slate, obstacleF)
+	for _, z in ipairs({ 1131, 1157 }) do
+		block(Vector3.new(13, 24, 6), CFrame.new(W(-183.5, 0, z)), STONE[1], Enum.Material.Slate, obstacleF)
+	end
+	block(Vector3.new(15, 6, 34), CFrame.new(W(-183, 15, 1144)), STONE[3], Enum.Material.Slate, obstacleF)
+	block(Vector3.new(14, 4, 32), CFrame.new(W(-184, 36, 1144)), STONE[1], Enum.Material.Slate, obstacleF)
+
+	-- Падающая вода
+	for i = 0, 4 do
+		local sheet = deco(block(Vector3.new(0.6, 42, 3.9), CFrame.new(W(-174 + (i % 2) * 0.8, 17, 1136 + i * 4)),
+			Color3.fromRGB(150, 220, 235), Enum.Material.Glass, obstacleF))
+		sheet.Transparency = 0.45
+		sheet.Name = "Waterfall"
+		local emitter = make("ParticleEmitter", {
+			Texture = "rbxasset://textures/particles/smoke_main.dds",
+			Color = ColorSequence.new(Color3.fromRGB(226, 248, 255)),
+			Size = NumberSequence.new(2.5, 5),
+			Transparency = NumberSequence.new(0.6, 1),
+			Lifetime = NumberRange.new(1, 2),
+			Rate = 8,
+			Speed = NumberRange.new(2, 6),
+			SpreadAngle = Vector2.new(60, 60),
+		}, nil)
+		local splash = make("Attachment", { Position = Vector3.new(0, -20.5, 0) }, sheet)
+		emitter.Parent = splash
+	end
+	chest("waterfall", -185, -3, 1144, math.rad(-90))
+	crystal(-181, 0, 1151)
+	crystal(-181, 0, 1137)
+	-- Камни к пещере
+	for bx = -158, -20, 34 do
+		cylinder(W(bx, -14, 1150), W(bx, -3.2, 1150), 7, STONE[2], Enum.Material.Slate, obstacleF)
+	end
+	sign(x + 10, 1108, "Водопад... что за ним?")
+end
+
+---------------------------------------------------------------------
+-- ЛАГЕРЬ НА СТАРТЕ
+---------------------------------------------------------------------
+do
+	local x = pathX(0)
+	local spawnPad = basePart("SpawnLocation", {
+		Name = "LF_Spawn",
+		Size = Vector3.new(10, 0.6, 10),
+		CFrame = CFrame.new(W(x, 0.3, 0)),
+		Color = Color3.fromRGB(150, 140, 110),
+		Material = Enum.Material.Cobblestone,
+		Neutral = true,
+		Duration = 0,
+	}, gameplayF)
+	spawnPad.AllowTeamChangeOnTouch = false
+
+	local fx, fz = x + 14, 6
+	for i = 1, 8 do
+		local a = i / 8 * math.pi * 2
+		blob(Vector3.new(1.6, 1.2, 1.6), CFrame.new(W(fx + math.cos(a) * 2.6, 0.4, fz + math.sin(a) * 2.6)),
+			pick(STONE), Enum.Material.Slate, decorF)
+	end
+	cylinder(W(fx - 2, 0.5, fz), W(fx + 2, 0.9, fz), 0.8, BARK[1], Enum.Material.Wood, decorF)
+	cylinder(W(fx, 0.9, fz - 2), W(fx, 0.6, fz + 2), 0.8, BARK[2], Enum.Material.Wood, decorF)
+	local ember = deco(block(Vector3.new(1, 0.4, 1), CFrame.new(W(fx, 1.3, fz)), Color3.fromRGB(255, 120, 40),
+		Enum.Material.Neon, decorF))
+	make("Fire", { Size = 4, Heat = 7 }, ember)
+	make("PointLight", { Color = Color3.fromRGB(255, 160, 80), Range = 18 }, ember)
+
+	for _, spot in ipairs({ { x - 16, 8 }, { x - 14, -14 } }) do
+		local center = W(spot[1], 0, spot[2])
+		for _, side in ipairs({ -1, 1 }) do
+			basePart("WedgePart", {
+				Size = Vector3.new(8, 5, 4),
+				CFrame = CFrame.new(center + Vector3.new(0, 2.5, side * 2)) * CFrame.Angles(0, side == 1 and math.pi or 0, 0),
+				Color = Color3.fromRGB(214, 150, 70),
+				Material = Enum.Material.Fabric,
+			}, decorF)
+		end
+	end
+	sign(x, 22, "LOST FOREST")
+end
+
+---------------------------------------------------------------------
+-- ЧЕКПОИНТЫ
+---------------------------------------------------------------------
+for index, z in ipairs(CHECKPOINTS) do
+	local x = pathX(z)
+	for _, side in ipairs({ -6.5, 6.5 }) do
+		cylinder(W(x + side, 0, z), W(x + side, 9, z), 0.8, BARK[1], Enum.Material.Wood, gameplayF)
+		local lamp = deco(blob(Vector3.new(1.4, 1.8, 1.4), CFrame.new(W(x + side, 9.8, z)),
+			Color3.fromRGB(255, 200, 100), Enum.Material.Neon, gameplayF))
+		make("PointLight", { Color = lamp.Color, Range = 14, Brightness = 0.8 }, lamp)
+	end
+	local flag = deco(block(Vector3.new(4, 2.4, 0.2), CFrame.new(W(x - 4, 7.4, z)), Color3.fromRGB(220, 70, 60),
+		Enum.Material.Fabric, gameplayF))
+	flag.Name = "Flag" .. index
+	-- Невидимые ворота во всю ширину карты: чекпоинт нельзя обойти
+	local gate = block(Vector3.new(HALF_WIDTH * 2, 80, 3), CFrame.new(W(0, 38, z)), Color3.new(1, 1, 1),
+		Enum.Material.SmoothPlastic, gameplayF)
+	gate.Name = "Checkpoint" .. index
+	gate.Transparency = 1
+	gate.CanCollide = false
+	gate.CanQuery = false
+	gate:SetAttribute("Index", index)
+	gate:SetAttribute("Spawn", CFrame.lookAt(W(x, 4, z), W(x, 4, z + 10)))
+	CollectionService:AddTag(gate, "LF_Checkpoint")
+end
+world:SetAttribute("StartSpawn", CFrame.lookAt(W(pathX(0), 4, 0), W(pathX(0), 4, 10)))
+
+---------------------------------------------------------------------
+-- ФИНИШ: древние ворота
+---------------------------------------------------------------------
+do
+	local x = pathX(FINISH_Z)
+	block(Vector3.new(24, 0.8, 24), CFrame.new(W(x, 0.4, FINISH_Z + 4)), STONE[3], Enum.Material.Cobblestone, gameplayF)
+	for _, side in ipairs({ -10, 10 }) do
+		for i = 0, 4 do
+			block(Vector3.new(4.6 - (i % 2) * 0.4, 4, 4.6 - (i % 2) * 0.4), CFrame.new(W(x + side, 2.8 + i * 4, FINISH_Z + 8)),
+				pick(STONE), Enum.Material.Slate, gameplayF)
+		end
+		deco(block(Vector3.new(0.5, 10, 0.2), CFrame.new(W(x + side, 11, FINISH_Z + 5.5)),
+			Color3.fromRGB(90, 255, 190), Enum.Material.Neon, gameplayF))
+	end
+	block(Vector3.new(28, 4, 5.4), CFrame.new(W(x, 22.8, FINISH_Z + 8)), STONE[2], Enum.Material.Slate, gameplayF)
+	for i = -2, 2 do
+		deco(blob(Vector3.new(6, 2, 6), CFrame.new(W(x + i * 5.5, 25, FINISH_Z + 8)), MOSS, Enum.Material.Grass, gameplayF))
+	end
+	local gate = block(Vector3.new(HALF_WIDTH * 2, 80, 3), CFrame.new(W(0, 38, FINISH_Z + 3)), Color3.new(1, 1, 1),
+		Enum.Material.SmoothPlastic, gameplayF)
+	gate.Name = "FinishGate"
+	gate.Transparency = 1
+	gate.CanCollide = false
+	gate.CanQuery = false
+	CollectionService:AddTag(gate, "LF_Finish")
+	sign(x, FINISH_Z + 16, "ФИНИШ")
+end
+
+---------------------------------------------------------------------
+-- СЕКРЕТНЫЕ МЕСТА В ЧАЩЕ
+---------------------------------------------------------------------
+do
+	for _, info in ipairs(CHESTS) do
+		info.x = math.clamp(pathX(info.z) + info.dx, -HALF_WIDTH + 25, HALF_WIDTH - 25)
+		chest(info.id, info.x, 0, info.z, info.dx < 0 and math.rad(-90) or math.rad(90))
+		crystal(info.x, 3, info.z + 6)
+		for i = 1, 6 do
+			coin(info.x + math.cos(i) * 7, 2.6, info.z + math.sin(i) * 7)
+		end
+	end
+	local mush = makeMushrooms(Color3.fromRGB(214, 60, 52))
+	local boulder = makeBoulder()
+	for index, info in ipairs(CHESTS) do
+		local template = index == 1 and mush or boulder
+		for i = 1, 12 do
+			local a = i / 12 * math.pi * 2
+			if i > 1 then
+				template.WorldPivot = CFrame.new()
+				local m = template:Clone()
+				m:PivotTo(CFrame.new(W(info.x + math.cos(a) * 10, 0, info.z + math.sin(a) * 10)) * CFrame.Angles(0, a, 0))
+				m.Parent = decorF
+			end
+		end
+	end
+end
+
+---------------------------------------------------------------------
+-- ПАДАЮЩИЕ ДЕРЕВЬЯ (событие)
+---------------------------------------------------------------------
+for _, info in ipairs({ { 195, 1 }, { 545, -1 }, { 1075, 1 } }) do
+	local z, side = info[1], info[2]
+	local m = makeSpruce(34, 6, 6, 8, false)
+	m.Name = "FallingTree"
+	m.WorldPivot = CFrame.new()
+	local base = CFrame.new(W(pathX(z) + side * 15, 0, z))
+	m:PivotTo(base)
+	m:SetAttribute("Base", base)
+	m:SetAttribute("Side", side)
+	m.Parent = eventF
+	CollectionService:AddTag(m, "LF_FallTree")
+end
+
+---------------------------------------------------------------------
+-- ЛЕС
+---------------------------------------------------------------------
+local nearTrees, farTrees, youngTrees = {}, {}, {}
+local heroTrees = {}
+for _ = 1, 6 do
+	table.insert(heroTrees, makeRealSpruce(rng:NextNumber(30, 48), rng:NextNumber(9, 12)))
+end
+table.insert(heroTrees, makePine(rng:NextNumber(36, 50)))
+for i = 1, 8 do
+	table.insert(nearTrees, makeSpruce(rng:NextNumber(28, 48), rng:NextInteger(7, 8), 6, rng:NextNumber(7, 11), true))
+	if i <= 4 then
+		table.insert(nearTrees, makePine(rng:NextNumber(36, 54)))
+	end
+end
+for _ = 1, 6 do
+	table.insert(farTrees, makeSpruce(rng:NextNumber(34, 58), 4, 5, rng:NextNumber(10, 13), false))
+end
+for _ = 1, 4 do
+	table.insert(youngTrees, makeSpruce(rng:NextNumber(10, 18), 4, 6, rng:NextNumber(4, 6), false))
+end
+
+-- Можно ли посадить объект в точке (локальные x, z)
+local function canPlace(x, z, clearance, gapMargin)
+	if math.abs(x) > HALF_WIDTH - 5 or z < Z_MIN + 4 or z > Z_MAX - 4 then
+		return false
+	end
+	if inGap(z, gapMargin) then
+		return false
+	end
+	if math.abs(x - pathX(z)) < clearance then
+		return false
+	end
+	-- лагерь и финиш
+	if z < 30 and math.abs(x - pathX(0)) < 28 then
+		return false
+	end
+	if z > FINISH_Z - 14 and z < FINISH_Z + 24 and math.abs(x - pathX(FINISH_Z)) < 24 then
+		return false
+	end
+	-- гряда перед ущельем
+	if math.abs(z - 944) < 8 then
+		return false
+	end
+	for _, info in ipairs(CHESTS) do
+		if (x - info.x) * (x - info.x) + (z - info.z) * (z - info.z) < 15 * 15 then
+			return false
+		end
+	end
+	return true
+end
+
+local function plant(template, x, y, z, scaleMin, scaleMax, parent)
+	template.WorldPivot = CFrame.new()
+	local m = template:Clone()
+	m:ScaleTo(rng:NextNumber(scaleMin, scaleMax))
+	m:PivotTo(CFrame.new(W(x, y, z)) * CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), 0))
+	m.Parent = parent
+	breathe()
+end
+
+local function scatter(spacing, visit)
+	local step = spacing / math.sqrt(CONFIG.Density)
+	local z = Z_MIN + step / 2
+	while z < Z_MAX do
+		local x = -HALF_WIDTH + step / 2
+		while x < HALF_WIDTH do
+			visit(x + jitter(step * 0.42), z + jitter(step * 0.42))
+			x = x + step
+		end
+		z = z + step
+	end
+end
+
+-- Ближний лес (детальные деревья)
+scatter(20, function(x, z)
+	if canPlace(x, z, 17, 7) and math.abs(x - pathX(z)) <= 75 then
+		local close = math.abs(x - pathX(z)) <= 38
+		plant(pick(close and heroTrees or nearTrees), x, 0, z, 0.8, 1.2, forestF)
+	end
+end)
+-- Дальний лес (облегчённые деревья)
+scatter(27, function(x, z)
+	if canPlace(x, z, 75, 7) then
+		plant(pick(farTrees), x, 0, z, 0.85, 1.25, forestF)
+	end
+end)
+-- Молодые ели у тропы
+scatter(31, function(x, z)
+	if canPlace(x, z, 15, 6) and math.abs(x - pathX(z)) < 60 then
+		plant(pick(youngTrees), x, 0, z, 0.75, 1.2, forestF)
+	end
+end)
+
+---------------------------------------------------------------------
+-- ПОДЛЕСОК
+---------------------------------------------------------------------
+local ferns = { makeFern(), makeFern(), makeFern() }
+local bushes = { makeBush(), makeBush(), makeBush() }
+local grasses = { makeGrass(), makeGrass(), makeGrass() }
+local flowers = {
+	makeFlowers(Color3.fromRGB(240, 240, 255)),
+	makeFlowers(Color3.fromRGB(180, 120, 235)),
+	makeFlowers(Color3.fromRGB(255, 130, 150)),
+}
+local shrooms = { makeMushrooms(Color3.fromRGB(214, 60, 52)), makeMushrooms(Color3.fromRGB(190, 130, 70)) }
+local boulders = { makeBoulder(), makeBoulder(), makeBoulder() }
+local logs = { makeLog(), makeLog() }
+local stumps = { makeStump(), makeStump() }
+local snags = { makeSnag(16), makeSnag(22) }
+
+local function undergrowth(spacing, templates, clearance, reach, smin, smax)
+	scatter(spacing, function(x, z)
+		if canPlace(x, z, clearance, 4) and math.abs(x - pathX(z)) < reach then
+			plant(pick(templates), x, 0, z, smin, smax, decorF)
+		end
+	end)
+end
+
+undergrowth(17, ferns, 8, 60, 0.7, 1.3)
+undergrowth(12, grasses, 7, 45, 0.7, 1.4)
+undergrowth(24, bushes, 10, 65, 0.7, 1.3)
+undergrowth(26, flowers, 7.5, 35, 0.8, 1.2)
+undergrowth(38, shrooms, 8, 45, 0.6, 1.4)
+undergrowth(48, boulders, 12, 130, 0.6, 1.7)
+undergrowth(62, logs, 16, 100, 0.8, 1.2)
+undergrowth(54, stumps, 11, 70, 0.8, 1.3)
+undergrowth(80, snags, 18, 110, 0.8, 1.2)
+
+---------------------------------------------------------------------
+-- КУВШИНКИ И КАМНИ В ВОДЕ
+---------------------------------------------------------------------
+for _, gap in ipairs(GAPS) do
+	if gap[3] == "water" or gap[3] == "river" then
+		for _ = 1, 30 do
+			local x = rng:NextNumber(-150, 190)
+			local z = rng:NextNumber(gap[1] + 6, gap[2] - 6)
+			if math.abs(x - pathX(z)) > 9 then
+				deco(cylinder(W(x, -3.9, z), W(x, -3.7, z), rng:NextNumber(1.5, 3), MOSS, Enum.Material.Grass, decorF))
+			end
+		end
+	end
+end
+
+world:SetAttribute("Ready", true)
+print(("[Lost Forest] Карта готова. Монет: %d, кристаллов: %d"):format(coinCount, crystalCount))
+ --[[
+	LOST FOREST: серверная логика
+	Тип: Script
+	Куда: ServerScriptService
+	Имя: LF_GameServer
+
+	Чекпоинты, монеты, сундуки, финиш, сохранение, магазин, события.
+]]
+
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local DataStoreService = game:GetService("DataStoreService")
+local RunService = game:GetService("RunService")
 
-if ws:FindFirstChild("Baseplate") then ws.Baseplate:Destroy() end
-for _, name in ipairs({"SquidAllStages", "SquidMasterProject", "SquidDarkTheme", "TensionDrone"}) do
-	if ws:FindFirstChild(name) then ws[name]:Destroy() end
-end
-for _, ui in ipairs(StarterGui:GetChildren()) do
-	if ui:IsA("ScreenGui") then ui:Destroy() end
-end
+local DATASTORE_NAME = "LostForest_v1"
+local BADGE_ID = 0 -- необязательно: ID вашего значка за финиш
 
-local terrain = ws:FindFirstChildOfClass("Terrain")
-if terrain then terrain:Clear() terrain.Decoration = false end
-
--- 1. КИНЕМАТОГРАФИЧНЫЙ ЗВУК И ОСВЕЩЕНИЕ КАК В BLACKOUT REVIVAL (FUTURE + VOLUMETRIC FOG)
-local bgm = Instance.new("Sound", ws)
-bgm.Name = "SquidDarkTheme" bgm.SoundId = "rbxassetid://1846458016"
-bgm.Volume = 0.45 bgm.Looped = true bgm.Playing = true
-
-local drone = Instance.new("Sound", ws)
-drone.Name = "TensionDrone" drone.SoundId = "rbxassetid://9112854440"
-drone.Volume = 0.25 drone.Looped = true drone.Playing = true
-
-pcall(function() Lighting.Technology = Enum.Technology.Future end)
-Lighting.ClockTime = 16.8
-Lighting.Brightness = 2.0
-Lighting.Ambient = Color3.fromRGB(52, 48, 66)
-Lighting.OutdoorAmbient = Color3.fromRGB(68, 62, 84)
-Lighting.EnvironmentDiffuseScale = 1
-Lighting.EnvironmentSpecularScale = 1
-Lighting.GlobalShadows = true
-Lighting.ShadowSoftness = 0.12
-
-for _, e in ipairs(Lighting:GetChildren()) do
-	if e:IsA("PostEffect") or e:IsA("Atmosphere") or e:IsA("Sky") then e:Destroy() end
+---------------------------------------------------------------------
+-- МАГАЗИН
+---------------------------------------------------------------------
+local CATALOG = {
+	{ id = "trail_leaf", slot = "trail", name = "Лиственный след", coins = 40, crystals = 0 },
+	{ id = "trail_fire", slot = "trail", name = "Огненный след", coins = 120, crystals = 0 },
+	{ id = "hat_ranger", slot = "hat", name = "Шляпа рейнджера", coins = 60, crystals = 0 },
+	{ id = "hat_crown", slot = "hat", name = "Лесная корона", coins = 250, crystals = 8 },
+	{ id = "aura_firefly", slot = "aura", name = "Аура светлячков", coins = 80, crystals = 3 },
+	{ id = "pet_fox", slot = "pet", name = "Питомец: лисёнок", coins = 100, crystals = 0 },
+	{ id = "pet_owl", slot = "pet", name = "Питомец: совёнок", coins = 180, crystals = 5 },
+	{ id = "pet_spirit", slot = "pet", name = "Питомец: лесной дух", coins = 300, crystals = 12 },
+}
+local ITEMS = {}
+for _, item in ipairs(CATALOG) do
+	ITEMS[item.id] = item
 end
 
-local atm = Instance.new("Atmosphere", Lighting)
-atm.Density = 0.28 atm.Offset = 0.14 atm.Color = Color3.fromRGB(145, 160, 185) atm.Decay = Color3.fromRGB(70, 60, 88) atm.Haze = 1.35
+---------------------------------------------------------------------
+-- REMOTES
+---------------------------------------------------------------------
+local remotes = ReplicatedStorage:FindFirstChild("LF_Remotes")
+if not remotes then
+	remotes = Instance.new("Folder")
+	remotes.Name = "LF_Remotes"
+	remotes.Parent = ReplicatedStorage
+end
 
-local cc = Instance.new("ColorCorrectionEffect", Lighting)
-cc.Contrast = 0.22 cc.Saturation = 0.14 cc.TintColor = Color3.fromRGB(248, 246, 255)
-
-local bloom = Instance.new("BloomEffect", Lighting)
-bloom.Intensity = 0.38 bloom.Threshold = 1.15
-
-local dof = Instance.new("DepthOfFieldEffect", Lighting)
-dof.FarIntensity = 0.16 dof.FocusDistance = 55 dof.InFocusRadius = 95 dof.NearIntensity = 0
-
-local sunRays = Instance.new("SunRaysEffect", Lighting)
-sunRays.Intensity = 0.12 sunRays.Spread = 0.6
-
--- 2. ПАПКИ МИРА И REMOTE EVENTS
-local function getOrCreateRemote(name)
-	local r = ReplicatedStorage:FindFirstChild(name)
+local function remote(className, name)
+	local r = remotes:FindFirstChild(name)
 	if not r then
-		r = Instance.new("RemoteEvent")
+		r = Instance.new(className)
 		r.Name = name
-		r.Parent = ReplicatedStorage
+		r.Parent = remotes
 	end
 	return r
 end
 
-getOrCreateRemote("SquidChatEvent")
-getOrCreateRemote("GameControlEvent")
-getOrCreateRemote("TimerUpdateEvent")
-getOrCreateRemote("RestoreStaminaEvent")
+local stateEvent = remote("RemoteEvent", "State")
+local notifyEvent = remote("RemoteEvent", "Notify")
+local actionEvent = remote("RemoteEvent", "Action")
+local shopFunction = remote("RemoteFunction", "Shop")
 
-local root = Instance.new("Folder", ws) root.Name = "SquidAllStages"
-local dormFolder = Instance.new("Folder", root) dormFolder.Name = "Dormitory"
-local rlglFolder = Instance.new("Folder", root) rlglFolder.Name = "Stage1_RedLight"
-local turretsFolder = Instance.new("Folder", rlglFolder) turretsFolder.Name = "WallTurrets"
-local dalgonaFolder = Instance.new("Folder", root) dalgonaFolder.Name = "Stage2_Dalgona"
-local tugFolder = Instance.new("Folder", root) tugFolder.Name = "Stage3_TugOfWar"
-local bridgeFolder = Instance.new("Folder", root) bridgeFolder.Name = "Stage4_GlassBridge"
-local glassFolder = Instance.new("Folder", bridgeFolder) glassFolder.Name = "GlassPanes"
-local finalFolder = Instance.new("Folder", root) finalFolder.Name = "Stage5_FinalSquid"
-local guardsFolder = Instance.new("Folder", root) guardsFolder.Name = "Guards"
-local botsFolder = Instance.new("Folder", root) botsFolder.Name = "PlayerBots"
-local cpsFolder = Instance.new("Folder", root) cpsFolder.Name = "Checkpoints"
-
-local PINK = Color3.fromRGB(237, 27, 118)
-local TEAL = Color3.fromRGB(36, 159, 156)
-local DARK = Color3.fromRGB(22, 24, 32)
-local STEEL = Color3.fromRGB(70, 78, 92)
-local GOLD = Color3.fromRGB(255, 200, 45)
-local BULB = Color3.fromRGB(255, 228, 170)
-
-local function part(name, size, cf, color, mat, parent, trans, refl, collide, shadow)
-	local p = Instance.new("Part")
-	p.Name = name p.Size = size p.CFrame = cf p.Color = color
-	p.Material = mat or Enum.Material.Concrete
-	p.Transparency = trans or 0 p.Reflectance = refl or 0
-	p.Anchored = true
-	p.CanCollide = (collide == nil) and true or collide
-	p.CastShadow = (shadow == nil) and true or shadow
-	p.TopSurface = Enum.SurfaceType.Smooth p.BottomSurface = Enum.SurfaceType.Smooth
-	p.Parent = parent or root
-	return p
-end
-
-local function buildGateWall(zPos, wallW, wallH, wallCol, mat, parent, doorW, doorH, neonCol)
-	local sideW = (wallW - doorW) / 2
-	part("WallLeft", Vector3.new(sideW, wallH, 4), CFrame.new(-(doorW/2 + sideW/2), wallH/2, zPos), wallCol, mat, parent)
-	part("WallRight", Vector3.new(sideW, wallH, 4), CFrame.new((doorW/2 + sideW/2), wallH/2, zPos), wallCol, mat, parent)
-	part("WallTop", Vector3.new(doorW, wallH - doorH, 4), CFrame.new(0, doorH + (wallH - doorH)/2, zPos), wallCol, mat, parent)
-	part("DoorNeonTop", Vector3.new(doorW + 2, 1.5, 4.6), CFrame.new(0, doorH, zPos), neonCol or PINK, Enum.Material.Neon, parent)
-	part("DoorNeonL", Vector3.new(1.5, doorH, 4.6), CFrame.new(-doorW/2, doorH/2, zPos), neonCol or PINK, Enum.Material.Neon, parent)
-	part("DoorNeonR", Vector3.new(1.5, doorH, 4.6), CFrame.new(doorW/2, doorH/2, zPos), neonCol or PINK, Enum.Material.Neon, parent)
-end
-
--- СТАРТ: ОБЩЕЖИТИЕ СО СТОЛОМ ВЫДАЧИ (НОЖИ И ЕДА) И АВТОМАТИЧЕСКИМИ ДВЕРЯМИ
-local DORM_Z = 120
-part("DormFloor", Vector3.new(150, 4, 120), CFrame.new(0, 1, DORM_Z), Color3.fromRGB(150, 155, 165), Enum.Material.Marble, dormFolder, 0, 0.2)
-part("DormCeiling", Vector3.new(150, 4, 120), CFrame.new(0, 56, DORM_Z), Color3.fromRGB(28, 30, 38), Enum.Material.CorrodedMetal, dormFolder)
-part("DormWallL", Vector3.new(4, 56, 120), CFrame.new(-75, 28, DORM_Z), Color3.fromRGB(175, 180, 188), Enum.Material.Brick, dormFolder)
-part("DormWallR", Vector3.new(4, 56, 120), CFrame.new(75, 28, DORM_Z), Color3.fromRGB(175, 180, 188), Enum.Material.Brick, dormFolder)
-part("DormWallBack", Vector3.new(154, 56, 4), CFrame.new(0, 28, DORM_Z + 60), Color3.fromRGB(175, 180, 188), Enum.Material.Brick, dormFolder)
-buildGateWall(60, 150, 56, Color3.fromRGB(175, 180, 188), Enum.Material.Brick, dormFolder, 32, 22, PINK)
-
-local doorLeft = part("AutoDoorL", Vector3.new(16, 21.5, 2.5), CFrame.new(-8, 13.5, 60), STEEL, Enum.Material.DiamondPlate, dormFolder, 0, 0.35)
-local doorRight = part("AutoDoorR", Vector3.new(16, 21.5, 2.5), CFrame.new(8, 13.5, 60), STEEL, Enum.Material.DiamondPlate, dormFolder, 0, 0.35)
-part("DoorStripeL", Vector3.new(14, 1.2, 2.8), CFrame.new(-8, 14, 60), PINK, Enum.Material.Neon, doorLeft)
-part("DoorStripeR", Vector3.new(14, 1.2, 2.8), CFrame.new(8, 14, 60), PINK, Enum.Material.Neon, doorRight)
-part("DoorSensor", Vector3.new(38, 18, 28), CFrame.new(0, 11, 60), TEAL, Enum.Material.SmoothPlastic, dormFolder, 1, 0, false, false)
-
-for _, lx in ipairs({-38, 0, 38}) do
-	local lamp = part("DormLamp", Vector3.new(18, 1.2, 6), CFrame.new(lx, 53.5, DORM_Z), Color3.fromRGB(235, 245, 255), Enum.Material.Neon, dormFolder)
-	local pl = Instance.new("PointLight", lamp)
-	pl.Color = Color3.fromRGB(235, 245, 255) pl.Range = 75 pl.Brightness = 1.9 pl.Shadows = true
-end
-
-for _, side in ipairs({-1, 1}) do
-	for r = 0, 3 do
-		local bp = Vector3.new(side * 56, 3, DORM_Z - 35 + r * 24)
-		for _, ox in ipairs({-4.5, 4.5}) do
-			for _, oz in ipairs({-8, 8}) do
-				part("Post", Vector3.new(0.6, 24, 0.6), CFrame.new(bp + Vector3.new(ox, 12, oz)), STEEL, Enum.Material.CorrodedMetal, dormFolder)
-			end
+---------------------------------------------------------------------
+-- ОЖИДАНИЕ КАРТЫ
+---------------------------------------------------------------------
+local function findWorld()
+	for _, child in ipairs(Workspace:GetChildren()) do
+		if child:GetAttribute("LF_World") == true and child:GetAttribute("Ready") == true then
+			return child
 		end
-		for t = 1, 3 do
-			local by = t * 7 - 2.5
-			part("Frame", Vector3.new(9, 0.5, 16), CFrame.new(bp + Vector3.new(0, by, 0)), STEEL, Enum.Material.DiamondPlate, dormFolder)
-			part("Mattress", Vector3.new(8.2, 0.8, 15), CFrame.new(bp + Vector3.new(0, by + 0.7, 0)), Color3.fromRGB(240, 242, 248), Enum.Material.Fabric, dormFolder)
-			part("Pillow", Vector3.new(5.5, 0.7, 3), CFrame.new(bp + Vector3.new(0, by + 1.4, 5.5)), Color3.fromRGB(250, 250, 255), Enum.Material.Fabric, dormFolder)
-		end
-	end
-end
-
--- СТОЛ ВЫДАЧИ ВЕЩЕЙ (НОЖИ И ЕДА)
-part("SupplyTableTop", Vector3.new(28, 0.8, 7), CFrame.new(0, 6.2, 102), Color3.fromRGB(215, 220, 230), Enum.Material.Metal, dormFolder, 0, 0.35)
-part("SupplyTableTrim", Vector3.new(28.4, 0.4, 7.4), CFrame.new(0, 5.8, 102), TEAL, Enum.Material.Neon, dormFolder)
-for _, tx in ipairs({-12, 12}) do
-	for _, tz in ipairs({99.5, 104.5}) do
-		part("TableLeg", Vector3.new(0.8, 3.2, 0.8), CFrame.new(tx, 4.4, tz), DARK, Enum.Material.Metal, dormFolder)
-	end
-end
-
-for kx = -10, -4, 3 do
-	part("KnifeBladeDisp", Vector3.new(0.2, 0.1, 1.8), CFrame.new(kx, 6.7, 102) * CFrame.Angles(0, math.rad(25), 0), Color3.fromRGB(210, 220, 235), Enum.Material.Metal, dormFolder, 0, 0.7)
-	part("KnifeHiltDisp", Vector3.new(0.28, 0.18, 0.9), CFrame.new(kx - 0.5, 6.7, 103.1) * CFrame.Angles(0, math.rad(25), 0), DARK, Enum.Material.Leather, dormFolder)
-end
-local knifeStand = part("KnifeDispenser", Vector3.new(9, 1.2, 5), CFrame.new(-7, 6.8, 102), PINK, Enum.Material.Neon, dormFolder, 0.85, 0, false, false)
-local knifePrompt = Instance.new("ProximityPrompt", knifeStand)
-knifePrompt.ActionText = "Взять Боевой Нож"
-knifePrompt.ObjectText = "Снаряжение"
-knifePrompt.HoldDuration = 0.2
-knifePrompt.MaxActivationDistance = 12
-
-for fx = 4, 10, 3 do
-	part("LunchBox", Vector3.new(1.8, 0.7, 1.4), CFrame.new(fx, 6.95, 102), Color3.fromRGB(235, 185, 95), Enum.Material.WoodPlanks, dormFolder)
-	part("SodaCan", Vector3.new(0.6, 1.0, 0.6), CFrame.new(fx + 0.6, 7.1, 100.8), TEAL, Enum.Material.Metal, dormFolder, 0, 0.4).Shape = Enum.PartType.Cylinder
-end
-local foodStand = part("FoodDispenser", Vector3.new(9, 1.2, 5), CFrame.new(7, 6.8, 102), TEAL, Enum.Material.Neon, dormFolder, 0.85, 0, false, false)
-local foodPrompt = Instance.new("ProximityPrompt", foodStand)
-foodPrompt.ActionText = "Взять Еду (Восст. стамины)"
-foodPrompt.ObjectText = "Питание участников"
-foodPrompt.HoldDuration = 0.2
-foodPrompt.MaxActivationDistance = 12
--- ЭТАП 1: «ТИШЕ ЕДЕШЬ — ДАЛЬШЕ БУДЕШЬ» + КУКЛА ЁНХИ + ТУРЕЛИ В СТЕНАХ + ПАРКУР-УКРЫТИЯ
-part("Stage1Sand", Vector3.new(150, 4, 190), CFrame.new(0, 1, -35), Color3.fromRGB(218, 192, 145), Enum.Material.Sand, rlglFolder)
-part("Stage1WallL", Vector3.new(4, 70, 190), CFrame.new(-75, 35, -35), Color3.fromRGB(165, 72, 65), Enum.Material.Brick, rlglFolder)
-part("Stage1WallR", Vector3.new(4, 70, 190), CFrame.new(75, 35, -35), Color3.fromRGB(165, 72, 65), Enum.Material.Brick, rlglFolder)
-part("Stage1SkyRoof", Vector3.new(154, 4, 190), CFrame.new(0, 70, -35), Color3.fromRGB(135, 195, 245), Enum.Material.Neon, rlglFolder, 0.25)
-buildGateWall(-130, 150, 70, Color3.fromRGB(165, 72, 65), Enum.Material.Brick, rlglFolder, 32, 20, PINK)
-part("StartLine", Vector3.new(146, 0.3, 3), CFrame.new(0, 3.15, 45), Color3.fromRGB(255, 255, 255), Enum.Material.Neon, rlglFolder)
-part("FinishLineRLGL", Vector3.new(146, 0.3, 4), CFrame.new(0, 3.15, -90), PINK, Enum.Material.Neon, rlglFolder)
--- Паркур-барьеры на арене Куклы (можно перепрыгивать с анимацией паркура как в Blackout Revival!)
-for _, pPos in ipairs({Vector3.new(-25, 5, 10), Vector3.new(25, 5, -20), Vector3.new(-15, 5, -50), Vector3.new(20, 5, -68)}) do
-	local vaultBox = part("VaultCover", Vector3.new(16, 4.2, 3.5), CFrame.new(pPos), Color3.fromRGB(185, 155, 110), Enum.Material.WoodPlanks, rlglFolder)
-	vaultBox:SetAttribute("Vaultable", true)
-end
--- Детализированные 3D-турели в стенах
-local function buildWallTurret(pos, isLeft)
-	local tModel = Instance.new("Model", turretsFolder)
-	tModel.Name = "WallTurret"
-	local dir = isLeft and 1 or -1
-	part("TurretMount", Vector3.new(2.5, 7, 7), CFrame.new(pos), DARK, Enum.Material.DiamondPlate, tModel)
-	part("MountTrim", Vector3.new(2.8, 7.4, 7.4), CFrame.new(pos), PINK, Enum.Material.Neon, tModel)
-	local head = part("TurretHead", Vector3.new(4.2, 3.2, 4.2), CFrame.new(pos + Vector3.new(dir * 2.5, 0, 0)), STEEL, Enum.Material.Metal, tModel, 0, 0.4)
-	local b1 = part("Barrel1", Vector3.new(0.6, 0.6, 5.5), head.CFrame * CFrame.new(-0.8, 0.4, -3.5), DARK, Enum.Material.Metal, head, 0, 0.5)
-	local b2 = part("Barrel2", Vector3.new(0.6, 0.6, 5.5), head.CFrame * CFrame.new(0.8, 0.4, -3.5), DARK, Enum.Material.Metal, head, 0, 0.5)
-	local tip1 = part("Muzzle1", Vector3.new(0.7, 0.7, 0.4), head.CFrame * CFrame.new(-0.8, 0.4, -6.3), PINK, Enum.Material.Neon, head)
-	local tip2 = part("Muzzle2", Vector3.new(0.7, 0.7, 0.4), head.CFrame * CFrame.new(0.8, 0.4, -6.3), PINK, Enum.Material.Neon, head)
-	local laser = part("LaserSight", Vector3.new(0.25, 0.25, 65), head.CFrame * CFrame.new(0, -0.5, -34), Color3.fromRGB(255, 25, 25), Enum.Material.Neon, head, 0.45, 0, false, false)
-	for _, wPart in ipairs({b1, b2, tip1, tip2, laser}) do
-		wPart.Anchored = false
-		local wc = Instance.new("WeldConstraint", wPart) wc.Part0 = head wc.Part1 = wPart
-	end
-end
-for _, tz in ipairs({25, -10, -45, -78}) do
-	buildWallTurret(Vector3.new(-72.5, 16, tz), true)
-	buildWallTurret(Vector3.new(72.5, 16, tz), false)
-end
--- Дерево и Кукла Ёнхи
-local treeTrunk = part("TreeTrunk", Vector3.new(44, 8, 8), CFrame.new(0, 25, -118) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(95, 62, 38), Enum.Material.Wood, rlglFolder)
-treeTrunk.Shape = Enum.PartType.Cylinder
-local foliage = part("TreeLeaves", Vector3.new(34, 24, 34), CFrame.new(0, 52, -118), Color3.fromRGB(58, 130, 62), Enum.Material.LeafyGrass, rlglFolder)
-foliage.Shape = Enum.PartType.Ball
-local dollModel = Instance.new("Model", rlglFolder)
-dollModel.Name = "YoungHeeDoll"
-local DZ = -100
-part("DollBase", Vector3.new(14, 1.5, 14), CFrame.new(0, 3.5, DZ), DARK, Enum.Material.Metal, dollModel)
-part("ShoeL", Vector3.new(3.2, 1.8, 5.2), CFrame.new(-2.4, 5.1, DZ - 0.5), Color3.fromRGB(22, 22, 26), Enum.Material.Leather, dollModel)
-part("ShoeR", Vector3.new(3.2, 1.8, 5.2), CFrame.new(2.4, 5.1, DZ - 0.5), Color3.fromRGB(22, 22, 26), Enum.Material.Leather, dollModel)
-part("SockL", Vector3.new(2.6, 6.0, 2.6), CFrame.new(-2.4, 9.0, DZ), Color3.fromRGB(245, 245, 250), Enum.Material.Fabric, dollModel)
-part("SockR", Vector3.new(2.6, 6.0, 2.6), CFrame.new(2.4, 9.0, DZ), Color3.fromRGB(245, 245, 250), Enum.Material.Fabric, dollModel)
-part("LegL", Vector3.new(2.5, 4.5, 2.5), CFrame.new(-2.4, 14.0, DZ), Color3.fromRGB(245, 200, 168), Enum.Material.SmoothPlastic, dollModel)
-part("LegR", Vector3.new(2.5, 4.5, 2.5), CFrame.new(2.4, 14.0, DZ), Color3.fromRGB(245, 200, 168), Enum.Material.SmoothPlastic, dollModel)
-part("DollSkirtTop", Vector3.new(10.8, 5.0, 7.8), CFrame.new(0, 23.0, DZ), Color3.fromRGB(235, 118, 28), Enum.Material.Fabric, dollModel)
-part("DollSkirtFlare", Vector3.new(13.5, 6.5, 10.5), CFrame.new(0, 18.0, DZ), Color3.fromRGB(235, 118, 28), Enum.Material.Fabric, dollModel)
-part("DollBlouse", Vector3.new(9.6, 7.5, 6.8), CFrame.new(0, 29.2, DZ), Color3.fromRGB(252, 224, 52), Enum.Material.Fabric, dollModel)
-part("StrapL", Vector3.new(1.4, 7.2, 7.1), CFrame.new(-2.6, 29.2, DZ), Color3.fromRGB(235, 118, 28), Enum.Material.Fabric, dollModel)
-part("StrapR", Vector3.new(1.4, 7.2, 7.1), CFrame.new(2.6, 29.2, DZ), Color3.fromRGB(235, 118, 28), Enum.Material.Fabric, dollModel)
-part("Collar", Vector3.new(5.5, 1.0, 5.5), CFrame.new(0, 33.2, DZ), Color3.fromRGB(250, 250, 255), Enum.Material.Fabric, dollModel)
-part("SleeveL", Vector3.new(2.6, 3.5, 2.6), CFrame.new(-6.2, 30.8, DZ), Color3.fromRGB(252, 224, 52), Enum.Material.Fabric, dollModel)
-part("SleeveR", Vector3.new(2.6, 3.5, 2.6), CFrame.new(6.2, 30.8, DZ), Color3.fromRGB(252, 224, 52), Enum.Material.Fabric, dollModel)
-part("ArmL", Vector3.new(2.1, 8.5, 2.1), CFrame.new(-6.2, 24.8, DZ), Color3.fromRGB(245, 200, 168), Enum.Material.SmoothPlastic, dollModel)
-part("ArmR", Vector3.new(2.1, 8.5, 2.1), CFrame.new(6.2, 24.8, DZ), Color3.fromRGB(245, 200, 168), Enum.Material.SmoothPlastic, dollModel)
-local dollHead = part("DollHead", Vector3.new(8.2, 8.6, 8.2), CFrame.new(0, 38.0, DZ), Color3.fromRGB(245, 200, 168), Enum.Material.SmoothPlastic, dollModel)
-dollHead.Shape = Enum.PartType.Ball
-local function attachHeadPart(n, sz, offset, col, mat, isBall)
-	local p = part(n, sz, dollHead.CFrame * offset, col, mat, dollHead)
-	if isBall then p.Shape = Enum.PartType.Ball end
-	p.Anchored = false
-	local w = Instance.new("WeldConstraint", p) w.Part0 = dollHead w.Part1 = p
-	return p
-end
-attachHeadPart("HairCap", Vector3.new(8.6, 8.2, 8.6), CFrame.new(0, 0.7, -0.5), Color3.fromRGB(20, 20, 24), Enum.Material.SmoothPlastic, true)
-attachHeadPart("Bangs", Vector3.new(6.8, 2.2, 2.5), CFrame.new(0, 2.6, 3.1), Color3.fromRGB(20, 20, 24), Enum.Material.SmoothPlastic, true)
-attachHeadPart("PigtailL", Vector3.new(3.4, 6.8, 3.4), CFrame.new(-5.2, -0.8, -0.6) * CFrame.Angles(0, 0, math.rad(-18)), Color3.fromRGB(20, 20, 24), Enum.Material.SmoothPlastic, true)
-attachHeadPart("PigtailR", Vector3.new(3.4, 6.8, 3.4), CFrame.new(5.2, -0.8, -0.6) * CFrame.Angles(0, 0, math.rad(18)), Color3.fromRGB(20, 20, 24), Enum.Material.SmoothPlastic, true)
-attachHeadPart("BowL", Vector3.new(1.8, 1.8, 1.8), CFrame.new(-4.5, 2.0, -0.4), PINK, Enum.Material.Neon, true)
-attachHeadPart("BowR", Vector3.new(1.8, 1.8, 1.8), CFrame.new(4.5, 2.0, -0.4), PINK, Enum.Material.Neon, true)
-attachHeadPart("EyeL", Vector3.new(1.2, 1.2, 1.2), CFrame.new(-1.8, 0.4, 3.6), Color3.fromRGB(20, 20, 25), Enum.Material.Neon, true)
-attachHeadPart("EyeR", Vector3.new(1.2, 1.2, 1.2), CFrame.new(1.8, 0.4, 3.6), Color3.fromRGB(20, 20, 25), Enum.Material.Neon, true)
-attachHeadPart("Mouth", Vector3.new(1.8, 0.7, 0.8), CFrame.new(0, -1.8, 3.7), Color3.fromRGB(220, 65, 75), Enum.Material.SmoothPlastic, true)
-part("StatusLight", Vector3.new(32, 4.5, 4.8), CFrame.new(0, 23.5, -130), Color3.fromRGB(45, 235, 110), Enum.Material.Neon, rlglFolder)
-part("CP_Stage2", Vector3.new(32, 1.5, 16), CFrame.new(0, 3.5, -138), TEAL, Enum.Material.Neon, cpsFolder).Name = "2"
--- ЭТАП 2: «САХАРНЫЕ СОТЫ ДАЛЬГОНА» (С ПАРКУР-ПРЕПЯТСТВИЯМИ)
-part("DalgonaFloor", Vector3.new(140, 4, 140), CFrame.new(0, 1, -200), Color3.fromRGB(235, 185, 95), Enum.Material.Sand, dalgonaFolder)
-part("DalgonaWallL", Vector3.new(4, 46, 140), CFrame.new(-70, 23, -200), TEAL, Enum.Material.Brick, dalgonaFolder)
-part("DalgonaWallR", Vector3.new(4, 46, 140), CFrame.new(70, 23, -200), PINK, Enum.Material.Brick, dalgonaFolder)
-part("DalgonaRoof", Vector3.new(144, 4, 140), CFrame.new(0, 46, -200), Color3.fromRGB(155, 205, 245), Enum.Material.Neon, dalgonaFolder, 0.25)
-buildGateWall(-270, 140, 46, PINK, Enum.Material.Brick, dalgonaFolder, 32, 20, TEAL)
-local wallConfigs = {
-	{x = -24, z = -165, w = 88, d = 4},
-	{x = 24,  z = -195, w = 88, d = 4},
-	{x = -24, z = -225, w = 88, d = 4},
-	{x = 24,  z = -250, w = 88, d = 4}
-}
-for _, wc in ipairs(wallConfigs) do
-	part("HoneyWall", Vector3.new(wc.w, 18, wc.d), CFrame.new(wc.x, 11, wc.z), Color3.fromRGB(215, 155, 55), Enum.Material.SmoothPlastic, dalgonaFolder)
-	part("HoneyTop", Vector3.new(wc.w + 1, 1.2, wc.d + 1), CFrame.new(wc.x, 20.2, wc.z), GOLD, Enum.Material.Neon, dalgonaFolder)
-end
-part("CP_Stage3", Vector3.new(32, 1.5, 16), CFrame.new(0, 3.5, -278), TEAL, Enum.Material.Neon, cpsFolder).Name = "3"
--- ЭТАП 3: «ПЕРЕТЯГИВАНИЕ КАНАТА»
-part("TugAbyss", Vector3.new(180, 4, 150), CFrame.new(0, -65, -345), Color3.fromRGB(14, 16, 22), Enum.Material.Basalt, tugFolder)
-part("TugWallL", Vector3.new(4, 125, 150), CFrame.new(-90, 0, -345), DARK, Enum.Material.Concrete, tugFolder)
-part("TugWallR", Vector3.new(4, 125, 150), CFrame.new(90, 0, -345), DARK, Enum.Material.Concrete, tugFolder)
-part("TugRoof", Vector3.new(184, 4, 150), CFrame.new(0, 62, -345), DARK, Enum.Material.CorrodedMetal, tugFolder)
-buildGateWall(-420, 180, 125, DARK, Enum.Material.Concrete, tugFolder, 36, 22, PINK)
-part("TugTower1", Vector3.new(60, 68, 32), CFrame.new(0, -31, -286), DARK, Enum.Material.Concrete, tugFolder)
-part("TugTower2", Vector3.new(60, 68, 32), CFrame.new(0, -31, -404), DARK, Enum.Material.Concrete, tugFolder)
-part("TugBridge", Vector3.new(14, 2, 92), CFrame.new(0, 2, -345), STEEL, Enum.Material.DiamondPlate, tugFolder, 0, 0.35)
-part("TugRope", Vector3.new(1.4, 1.4, 110), CFrame.new(0, 6.5, -345), Color3.fromRGB(195, 155, 95), Enum.Material.Fabric, tugFolder)
-for _, gz in ipairs({-320, -345, -370}) do
-	local blade = part("Guillotine", Vector3.new(16, 1.5, 2), CFrame.new(0, 12, gz), PINK, Enum.Material.Neon, tugFolder)
-	local gs = Instance.new("Script", blade)
-	gs.Source = [[
-local b = script.Parent
-local baseY = b.Position.Y
-local t = math.random() * 6
-b.Touched:Connect(function(h)
-local hum = h.Parent and h.Parent:FindFirstChild("Humanoid")
-if hum then hum.Health = 0 end
-end)
-game:GetService("RunService").Heartbeat:Connect(function(dt)
-t += dt * 3.2
-b.Position = Vector3.new(b.Position.X, baseY - math.abs(math.sin(t)) * 7.8, b.Position.Z)
-end)
-]]
-end
-part("CP_Stage4", Vector3.new(36, 2, 18), CFrame.new(0, 3.5, -406), PINK, Enum.Material.Neon, cpsFolder).Name = "4"
--- ЭТАП 4: «СТЕКЛЯННЫЙ МОСТ» НА 18 РЯДОВ
-local ROWS, ROW_STEP, START_BRIDGE_Z = 18, 17, -432
-local BRIDGE_LEN = ROWS * ROW_STEP + 26
-local BRIDGE_MID_Z = START_BRIDGE_Z - BRIDGE_LEN / 2 + 10
-part("BridgeAbyss", Vector3.new(190, 4, 440), CFrame.new(0, -65, -635), Color3.fromRGB(14, 16, 22), Enum.Material.Basalt, bridgeFolder)
-part("HallWallL", Vector3.new(4, 130, 440), CFrame.new(-95, 0, -635), Color3.fromRGB(28, 26, 35), Enum.Material.Brick, bridgeFolder)
-part("HallWallR", Vector3.new(4, 130, 440), CFrame.new(95, 0, -635), Color3.fromRGB(28, 26, 35), Enum.Material.Brick, bridgeFolder)
-part("HallBackEnd", Vector3.new(194, 130, 4), CFrame.new(0, 0, -855), Color3.fromRGB(28, 26, 35), Enum.Material.Brick, bridgeFolder)
-part("HallRoof", Vector3.new(194, 4, 440), CFrame.new(0, 65, -635), DARK, Enum.Material.CorrodedMetal, bridgeFolder)
-for z = -435, -835, -40 do
-	local col = (math.abs(math.floor(z / 40)) % 2 == 0) and PINK or TEAL
-	part("TentL", Vector3.new(1.5, 120, 36), CFrame.new(-92, 0, z), col, Enum.Material.Fabric, bridgeFolder)
-	part("TentR", Vector3.new(1.5, 120, 36), CFrame.new(92, 0, z), col, Enum.Material.Fabric, bridgeFolder)
-	local lamp = part("Spot", Vector3.new(5, 1.5, 5), CFrame.new(0, 62, z), BULB, Enum.Material.Neon, bridgeFolder)
-	lamp.Shape = Enum.PartType.Cylinder
-	local sl = Instance.new("SpotLight", lamp)
-	sl.Face = Enum.NormalId.Bottom sl.Angle = 75 sl.Range = 110 sl.Brightness = 2.8 sl.Shadows = true sl.Color = Color3.fromRGB(255, 240, 215)
-end
-for _, rx in ipairs({-16.5, -5.5, 5.5, 16.5}) do
-	part("Beam", Vector3.new(1.1, 1.6, BRIDGE_LEN), CFrame.new(rx, 2.1, BRIDGE_MID_Z), STEEL, Enum.Material.Metal, bridgeFolder, 0, 0.5, false)
-	part("BeamNeon", Vector3.new(0.35, 0.35, BRIDGE_LEN), CFrame.new(rx, 1.1, BRIDGE_MID_Z), PINK, Enum.Material.Neon, bridgeFolder, 0, 0, false)
-end
-part("AntiCheatL", Vector3.new(2, 40, BRIDGE_LEN), CFrame.new(-21, 20, BRIDGE_MID_Z), DARK, Enum.Material.SmoothPlastic, bridgeFolder, 1, 0, true, false)
-part("AntiCheatR", Vector3.new(2, 40, BRIDGE_LEN), CFrame.new(21, 20, BRIDGE_MID_Z), DARK, Enum.Material.SmoothPlastic, bridgeFolder, 1, 0, true, false)
-for row = 1, ROWS do
-	local rz = START_BRIDGE_Z - (row - 1) * ROW_STEP
-	local safeSide = math.random(1, 2)
-	for side = 1, 2 do
-		local gx = (side == 1) and -11 or 11
-		local isSafe = (side == safeSide)
-		part("CrossBar", Vector3.new(12, 1.2, 1.2), CFrame.new(gx, 2.1, rz - 6.8), STEEL, Enum.Material.Metal, bridgeFolder, 0, 0.45, false)
-		local glass = part("GlassPane", Vector3.new(9.6, 0.65, 13.0), CFrame.new(gx, 3.2, rz), Color3.fromRGB(165, 232, 255), Enum.Material.Glass, glassFolder, 0.38, 0.65, true)
-		glass:SetAttribute("Row", row) glass:SetAttribute("Side", side) glass:SetAttribute("IsSafe", isSafe) glass:SetAttribute("Broken", false)
-		part("FrameF", Vector3.new(10.0, 0.85, 0.4), CFrame.new(gx, 3.2, rz + 6.5), STEEL, Enum.Material.Metal, glass, 0, 0.5, false)
-		part("FrameB", Vector3.new(10.0, 0.85, 0.4), CFrame.new(gx, 3.2, rz - 6.5), STEEL, Enum.Material.Metal, glass, 0, 0.5, false)
-		part("FrameL", Vector3.new(0.4, 0.85, 13.2), CFrame.new(gx - 4.8, 3.2, rz), STEEL, Enum.Material.Metal, glass, 0, 0.5, false)
-		part("FrameR", Vector3.new(0.4, 0.85, 13.2), CFrame.new(gx + 4.8, 3.2, rz), STEEL, Enum.Material.Metal, glass, 0, 0.5, false)
-		part("GlassLED", Vector3.new(9.2, 0.15, 0.25), CFrame.new(gx, 2.85, rz + 6.2), Color3.fromRGB(190, 245, 255), Enum.Material.Neon, glass, 0.2, 0, false)
-		local sensor = part("Sensor", Vector3.new(9.4, 0.7, 12.8), CFrame.new(gx, 3.75, rz), Color3.fromRGB(255, 255, 255), Enum.Material.SmoothPlastic, glass, 1, 0, false, false)
-		local s = Instance.new("Script", glass)
-		s.Source = [[
-local pane = script.Parent
-local sensor = pane:WaitForChild("Sensor")
-local Debris = game:GetService("Debris")
-sensor.Touched:Connect(function(hit)
-if pane:GetAttribute("Broken") then return end
-local hum = hit.Parent and hit.Parent:FindFirstChild("Humanoid")
-if not hum or hum.Health <= 0 then return end
-if not pane:GetAttribute("IsSafe") then
-pane:SetAttribute("Broken", true)
-pane.Transparency = 1
-pane.CanCollide = false
-for _, ch in ipairs(pane:GetChildren()) do
-if ch:IsA("BasePart") and ch.Name ~= "Sensor" then ch.Transparency = 1 end
-end
-local snd = Instance.new("Sound", pane)
-snd.SoundId = "rbxassetid://9114221580"
-snd.Volume = 1 snd:Play() Debris:AddItem(snd, 3)
-for i = 1, 22 do
-local shard = Instance.new("Part", workspace)
-shard.Size = Vector3.new(math.random(10, 26)/10, 0.2, math.random(10, 26)/10)
-shard.CFrame = pane.CFrame * CFrame.new(math.random(-4, 4), 0, math.random(-5, 5)) * CFrame.Angles(math.random(), math.random(), math.random())
-shard.Color = Color3.fromRGB(185, 242, 255)
-shard.Material = Enum.Material.Glass
-shard.Transparency = 0.25
-shard.Reflectance = 0.65
-shard.CanCollide = false
-Debris:AddItem(shard, 3.5)
-end
-end
-end)
-]]
-	end
-end
--- ЭТАП 5: «ФИНАЛ: ИГРА В КАЛЬМАРА»
-local FIN_Z = -795
-part("FinalArena", Vector3.new(110, 6, 95), CFrame.new(0, 0, FIN_Z), Color3.fromRGB(35, 38, 48), Enum.Material.DiamondPlate, finalFolder, 0, 0.2)
-part("FinalMarble", Vector3.new(96, 0.8, 82), CFrame.new(0, 3.4, FIN_Z), GOLD, Enum.Material.Marble, finalFolder, 0, 0.25)
-part("SquidCircle", Vector3.new(1, 24, 24), CFrame.new(0, 3.9, FIN_Z + 12) * CFrame.Angles(0, 0, math.rad(90)), PINK, Enum.Material.Neon, finalFolder).Shape = Enum.PartType.Cylinder
-part("SquidBody", Vector3.new(22, 0.6, 30), CFrame.new(0, 3.9, FIN_Z - 14), TEAL, Enum.Material.Neon, finalFolder)
-local piggyPos = Vector3.new(0, 44, FIN_Z - 10)
-local piggy = part("PiggyBank", Vector3.new(26, 20, 34), CFrame.new(piggyPos), GOLD, Enum.Material.Glass, finalFolder, 0.3, 0.55)
-piggy.Shape = Enum.PartType.Ball
-part("PiggyMoney", Vector3.new(16, 10, 20), CFrame.new(piggyPos + Vector3.new(0, -2, 0)), Color3.fromRGB(85, 185, 75), Enum.Material.Neon, finalFolder)
-local pLight = Instance.new("PointLight", piggy) pLight.Color = GOLD pLight.Range = 80 pLight.Brightness = 2.8 pLight.Shadows = true
-part("WinTrigger", Vector3.new(44, 1.5, 22), CFrame.new(0, 4.4, FIN_Z - 26), Color3.fromRGB(60, 245, 130), Enum.Material.Neon, finalFolder)
--- 3. UI (ТАЙМЕР 02:00 + КНОПКИ + ЧАТ)
-local hudGui = Instance.new("ScreenGui", StarterGui) hudGui.Name = "SquidHudUI" hudGui.ResetOnSpawn = false
-local topFrame = Instance.new("Frame", hudGui)
-topFrame.Size = UDim2.new(0, 480, 0, 50) topFrame.Position = UDim2.new(0.5, -240, 0.015, 0)
-topFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 28) topFrame.BackgroundTransparency = 0.15
-Instance.new("UICorner", topFrame).CornerRadius = UDim.new(0, 12)
-local hStroke = Instance.new("UIStroke", topFrame) hStroke.Color = PINK hStroke.Thickness = 2
-local symLbl = Instance.new("TextLabel", topFrame)
-symLbl.Size = UDim2.new(0.26, 0, 1, 0) symLbl.Position = UDim2.new(0.03, 0, 0, 0) symLbl.BackgroundTransparency = 1
-symLbl.Text = "○ △ □" symLbl.Font = Enum.Font.GothamBlack symLbl.TextSize = 16 symLbl.TextXAlignment = Enum.TextXAlignment.Left symLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-local timerLbl = Instance.new("TextLabel", topFrame)
-timerLbl.Name = "TimerLbl" timerLbl.Size = UDim2.new(0.22, 0, 1, 0) timerLbl.Position = UDim2.new(0.25, 0, 0, 0) timerLbl.BackgroundTransparency = 1
-timerLbl.Text = "02:00" timerLbl.Font = Enum.Font.GothamBlack timerLbl.TextSize = 20 timerLbl.TextColor3 = GOLD
-local botsBtn = Instance.new("TextButton", topFrame)
-botsBtn.Name = "BotsBtn" botsBtn.Size = UDim2.new(0.25, 0, 0.72, 0) botsBtn.Position = UDim2.new(0.48, 0, 0.14, 0)
-botsBtn.BackgroundColor3 = TEAL botsBtn.Text = "Боты" botsBtn.Font = Enum.Font.GothamBold botsBtn.TextSize = 12 botsBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-Instance.new("UICorner", botsBtn).CornerRadius = UDim.new(0, 8)
-local resetBtn = Instance.new("TextButton", topFrame)
-resetBtn.Name = "ResetBtn" resetBtn.Size = UDim2.new(0.24, 0, 0.72, 0) resetBtn.Position = UDim2.new(0.74, 0, 0.14, 0)
-resetBtn.BackgroundColor3 = PINK resetBtn.Text = "Новый мост" resetBtn.Font = Enum.Font.GothamBold resetBtn.TextSize = 12 resetBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-Instance.new("UICorner", resetBtn).CornerRadius = UDim.new(0, 8)
-local hudClient = Instance.new("LocalScript", topFrame)
-hudClient.Source = [[
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local remote = ReplicatedStorage:WaitForChild("GameControlEvent")
-local timerRemote = ReplicatedStorage:WaitForChild("TimerUpdateEvent")
-local tLbl = script.Parent:WaitForChild("TimerLbl")
-script.Parent:WaitForChild("BotsBtn").MouseButton1Click:Connect(function() remote:FireServer("SpawnBots") end)
-script.Parent:WaitForChild("ResetBtn").MouseButton1Click:Connect(function() remote:FireServer("ResetBridge") end)
-timerRemote.OnClientEvent:Connect(function(sec, isRed)
-local m = math.floor(sec / 60)
-local s = sec % 60
-tLbl.Text = string.format("%02d:%02d", m, s)
-tLbl.TextColor3 = isRed and Color3.fromRGB(255, 45, 45) or Color3.fromRGB(60, 245, 130)
-end)
-]]
-local chatGui = Instance.new("ScreenGui", StarterGui) chatGui.Name = "SquidChatUI" chatGui.ResetOnSpawn = false
-local chatBox = Instance.new("Frame", chatGui)
-chatBox.Size = UDim2.new(0, 330, 0, 185) chatBox.Position = UDim2.new(0.012, 0, 0.73, 0)
-chatBox.BackgroundColor3 = Color3.fromRGB(18, 20, 28) chatBox.BackgroundTransparency = 0.22
-Instance.new("UICorner", chatBox).CornerRadius = UDim.new(0, 12)
-local cStroke = Instance.new("UIStroke", chatBox) cStroke.Color = PINK cStroke.Transparency = 0.4
-local scroll = Instance.new("ScrollingFrame", chatBox)
-scroll.Name = "Messages" scroll.Size = UDim2.new(0.94, 0, 0.72, 0) scroll.Position = UDim2.new(0.03, 0, 0.04, 0)
-scroll.BackgroundTransparency = 1 scroll.ScrollBarThickness = 4 scroll.CanvasSize = UDim2.new(0, 0, 0, 0) scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-Instance.new("UIListLayout", scroll).Padding = UDim.new(0, 4)
-local input = Instance.new("TextBox", chatBox)
-input.Name = "InputBox" input.Size = UDim2.new(0.74, 0, 0.18, 0) input.Position = UDim2.new(0.03, 0, 0.79, 0)
-input.BackgroundColor3 = Color3.fromRGB(28, 32, 42) input.PlaceholderText = "Написать в чат..." input.Text = ""
-input.Font = Enum.Font.Gotham input.TextSize = 14 input.TextColor3 = Color3.fromRGB(255, 255, 255) input.ClearTextOnFocus = false
-Instance.new("UICorner", input).CornerRadius = UDim.new(0, 8)
-local sendBtn = Instance.new("TextButton", chatBox)
-sendBtn.Name = "SendBtn" sendBtn.Size = UDim2.new(0.18, 0, 0.18, 0) sendBtn.Position = UDim2.new(0.79, 0, 0.79, 0)
-sendBtn.BackgroundColor3 = PINK sendBtn.Text = ">" sendBtn.Font = Enum.Font.GothamBlack sendBtn.TextSize = 16 sendBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-Instance.new("UICorner", sendBtn).CornerRadius = UDim.new(0, 8)
-local clientChat = Instance.new("LocalScript", chatBox)
-clientChat.Source = [[
-local remote = game:GetService("ReplicatedStorage"):WaitForChild("SquidChatEvent")
-local frame = script.Parent
-local scroll = frame:WaitForChild("Messages")
-local input = frame:WaitForChild("InputBox")
-local sendBtn = frame:WaitForChild("SendBtn")
-local function sendMsg()
-local txt = input.Text
-if txt and txt:gsub("%s+", "") ~= "" then
-remote:FireServer(txt:sub(1, 120))
-input.Text = ""
-end
-end
-sendBtn.MouseButton1Click:Connect(sendMsg)
-input.FocusLost:Connect(function(ep) if ep then sendMsg() end end)
-remote.OnClientEvent:Connect(function(senderName, text)
-local lbl = Instance.new("TextLabel", scroll)
-lbl.Size = UDim2.new(1, -6, 0, 0) lbl.AutomaticSize = Enum.AutomaticSize.Y lbl.BackgroundTransparency = 1
-lbl.TextWrapped = true lbl.TextXAlignment = Enum.TextXAlignment.Left
-lbl.Font = Enum.Font.GothamSemibold lbl.TextSize = 13 lbl.TextColor3 = Color3.fromRGB(245, 245, 250)
-lbl.Text = "[" .. senderName .. "]: " .. text
-task.wait()
-scroll.CanvasPosition = Vector2.new(0, scroll.AbsoluteCanvasSize.Y)
-end)
-]]
-
----
-
-### Шаг 3. Код для `2_GameLogic` (`ServerScriptService`)
-Вставь этот код внутрь скрипта `2_GameLogic`:
-
-	```lua
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
-local Debris = game:GetService("Debris")
-
-local worldRoot = workspace:WaitForChild("SquidAllStages")
-local dormFolder = worldRoot:WaitForChild("Dormitory")
-local doorLeft = dormFolder:WaitForChild("AutoDoorL")
-local doorRight = dormFolder:WaitForChild("AutoDoorR")
-local doorSensor = dormFolder:WaitForChild("DoorSensor")
-local knifePrompt = dormFolder:WaitForChild("KnifeDispenser"):WaitForChild("ProximityPrompt")
-local foodPrompt = dormFolder:WaitForChild("FoodDispenser"):WaitForChild("ProximityPrompt")
-
-local rlglFolder = worldRoot:WaitForChild("Stage1_RedLight")
-local turretsFolder = rlglFolder:WaitForChild("WallTurrets")
-local dollHead = rlglFolder:WaitForChild("YoungHeeDoll"):WaitForChild("DollHead")
-local eyeL = dollHead:WaitForChild("EyeL")
-local eyeR = dollHead:WaitForChild("EyeR")
-local statusLight = rlglFolder:WaitForChild("StatusLight")
-
-local glassFolder = worldRoot:WaitForChild("Stage4_GlassBridge"):WaitForChild("GlassPanes")
-local botsFolder = worldRoot:WaitForChild("PlayerBots")
-local guardsFolder = worldRoot:WaitForChild("Guards")
-local cpsFolder = worldRoot:WaitForChild("Checkpoints")
-local winPad = worldRoot:WaitForChild("Stage5_FinalSquid"):WaitForChild("WinTrigger")
-
-local chatRemote = ReplicatedStorage:WaitForChild("SquidChatEvent")
-local ctrlRemote = ReplicatedStorage:WaitForChild("GameControlEvent")
-local timerRemote = ReplicatedStorage:WaitForChild("TimerUpdateEvent")
-local staminaRemote = ReplicatedStorage:WaitForChild("RestoreStaminaEvent")
-
-local TEAL = Color3.fromRGB(36, 159, 156)
-local PINK = Color3.fromRGB(237, 27, 118)
-
--- 1. ВЫДАЧА БОЕВОГО НОЖА И ЕДЫ ЗА СТОЛОМ
-local function giveKnife(player)
-	if player.Backpack:FindFirstChild("Боевой Нож") or (player.Character and player.Character:FindFirstChild("Боевой Нож")) then return end
-	local tool = Instance.new("Tool")
-	tool.Name = "Боевой Нож"
-	tool.GripPos = Vector3.new(0, -0.4, 0.2)
-
-	local handle = Instance.new("Part")
-	handle.Name = "Handle" handle.Size = Vector3.new(0.28, 0.85, 0.32)
-	handle.Color = Color3.fromRGB(20, 22, 28) handle.Material = Enum.Material.Leather
-	handle.Parent = tool
-
-	local blade = Instance.new("Part")
-	blade.Name = "Blade" blade.Size = Vector3.new(0.1, 1.8, 0.26)
-	blade.Color = Color3.fromRGB(215, 225, 238) blade.Material = Enum.Material.Metal blade.Reflectance = 0.7
-	blade.CFrame = handle.CFrame * CFrame.new(0, 1.3, 0)
-	blade.CanCollide = false blade.Parent = tool
-
-	local wc = Instance.new("WeldConstraint", blade) wc.Part0 = handle wc.Part1 = blade
-
-	local slashDb = false
-	tool.Activated:Connect(function()
-		if slashDb then return end
-		slashDb = true
-		local anim = Instance.new("StringValue", tool) anim.Name = "toolanim" anim.Value = "Slash"
-		local snd = Instance.new("Sound", handle) snd.SoundId = "rbxassetid://12222216" snd.Volume = 0.8 snd:Play()
-		Debris:AddItem(snd, 1.5)
-		task.wait(0.45)
-		slashDb = false
-	end)
-
-	blade.Touched:Connect(function(hit)
-		if not slashDb then return end
-		local hum = hit.Parent and hit.Parent:FindFirstChild("Humanoid")
-		if hum and hit.Parent ~= tool.Parent and hum.Health > 0 then
-			hum:TakeDamage(35)
-		end
-	end)
-
-	tool.Parent = player.Backpack
-end
-
-local function giveFood(player)
-	if player.Backpack:FindFirstChild("Ланч-бокс") or (player.Character and player.Character:FindFirstChild("Ланч-бокс")) then return end
-	local tool = Instance.new("Tool")
-	tool.Name = "Ланч-бокс"
-	local handle = Instance.new("Part")
-	handle.Name = "Handle" handle.Size = Vector3.new(1.4, 0.55, 1.1)
-	handle.Color = Color3.fromRGB(235, 185, 95) handle.Material = Enum.Material.WoodPlanks
-	handle.Parent = tool
-
-	tool.Activated:Connect(function()
-		local char = tool.Parent
-		local hum = char and char:FindFirstChild("Humanoid")
-		if hum and hum.Health > 0 then
-			hum.Health = math.min(hum.MaxHealth, hum.Health + 45)
-			staminaRemote:FireClient(player)
-			local snd = Instance.new("Sound", handle) snd.SoundId = "rbxassetid://12221967" snd.Volume = 0.8 snd:Play()
-			task.wait(0.3)
-			tool:Destroy()
-		end
-	end)
-	tool.Parent = player.Backpack
-end
-knifePrompt.Triggered:Connect(giveKnife)
-foodPrompt.Triggered:Connect(giveFood)
--- 2. АВТОМАТИЧЕСКИЕ ДВЕРИ ИЗ ОБЩЕЖИТИЯ НА ПЕРВУЮ ИГРУ
-local doorOpen = false
-local closedL, closedR = doorLeft.CFrame, doorRight.CFrame
-local openL, openR = closedL * CFrame.new(-15, 0, 0), closedR * CFrame.new(15, 0, 0)
-local function setDoorState(open)
-	if doorOpen == open then return end
-	doorOpen = open
-	local info = TweenInfo.new(0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-	TweenService:Create(doorLeft, info, {CFrame = open and openL or closedL}):Play()
-	TweenService:Create(doorRight, info, {CFrame = open and openR or closedR}):Play()
-	local snd = Instance.new("Sound", doorLeft) snd.SoundId = "rbxassetid://9114127078" snd.Volume = 0.7 snd:Play()
-	Debris:AddItem(snd, 2)
-end
-task.spawn(function()
-	while worldRoot.Parent do
-		task.wait(0.25)
-		local near = false
-		for _, pl in ipairs(Players:GetPlayers()) do
-			local hrp = pl.Character and pl.Character:FindFirstChild("HumanoidRootPart")
-			if hrp and (hrp.Position - doorSensor.Position).Magnitude < 24 then
-				near = true
-				break
-			end
-		end
-		setDoorState(near)
-	end
-end)
--- 3. РАССТРЕЛ ИЗ ТУРЕЛЕЙ В СТЕНАХ + ТАЙМЕР 2 МИНУТЫ (120 СЕК)
-local function turretShootTarget(targetHrp, targetHum)
-	if not targetHrp or not targetHum or targetHum.Health <= 0 then return end
-	for _, turret in ipairs(turretsFolder:GetChildren()) do
-		local head = turret:FindFirstChild("TurretHead")
-		if head and (head.Position - targetHrp.Position).Magnitude < 95 then
-			head.CFrame = CFrame.lookAt(head.Position, targetHrp.Position)
-			local beam = Instance.new("Part", workspace)
-			beam.Anchored = true beam.CanCollide = false
-			beam.Material = Enum.Material.Neon beam.Color = Color3.fromRGB(255, 65, 35)
-			local dist = (head.Position - targetHrp.Position).Magnitude
-			beam.Size = Vector3.new(0.25, 0.25, dist)
-			beam.CFrame = CFrame.lookAt(head.Position, targetHrp.Position) * CFrame.new(0, 0, -dist / 2)
-			Debris:AddItem(beam, 0.18)
-			local snd = Instance.new("Sound", head)
-			snd.SoundId = "rbxassetid://1905367471" snd.Volume = 0.8 snd:Play()
-			Debris:AddItem(snd, 1.5)
-		end
-	end
-	targetHum.Health = 0
-end
-local roundTime = 120 -- 2 МИНУТЫ НА ПРОХОЖДЕНИЕ ПЕРВОЙ ИГРЫ!
-local isRed = false
-task.spawn(function()
-	while worldRoot.Parent do
-		isRed = false
-		statusLight.Color = Color3.fromRGB(45, 235, 110)
-		eyeL.Color = Color3.fromRGB(20, 20, 25)
-		eyeR.Color = Color3.fromRGB(20, 20, 25)
-		dollHead.CFrame = CFrame.new(0, 38.0, -100) * CFrame.Angles(0, math.rad(180), 0)
-		for i = 1, 4 do
-			roundTime = math.max(0, roundTime - 1)
-			timerRemote:FireAllClients(roundTime, isRed)
-			task.wait(1)
-		end
-		isRed = true
-		statusLight.Color = Color3.fromRGB(255, 30, 30)
-		eyeL.Color = Color3.fromRGB(255, 25, 25)
-		eyeR.Color = Color3.fromRGB(255, 25, 25)
-		dollHead.CFrame = CFrame.new(0, 38.0, -100)
-		for step = 1, 15 do
-			task.wait(0.2)
-			if step % 5 == 0 then
-				roundTime = math.max(0, roundTime - 1)
-				timerRemote:FireAllClients(roundTime, isRed)
-			end
-			for _, pl in ipairs(Players:GetPlayers()) do
-				local char = pl.Character
-				local hrp = char and char:FindFirstChild("HumanoidRootPart")
-				local hum = char and char:FindFirstChild("Humanoid")
-				if hrp and hum and hum.Health > 0 then
-					if hrp.Position.Z < 52 and hrp.Position.Z > -90 and hrp.AssemblyLinearVelocity.Magnitude > 2.2 then
-						turretShootTarget(hrp, hum)
-					end
-				end
-			end
-		end
-		if roundTime <= 0 then
-			for _, pl in ipairs(Players:GetPlayers()) do
-				local char = pl.Character
-				local hrp = char and char:FindFirstChild("HumanoidRootPart")
-				local hum = char and char:FindFirstChild("Humanoid")
-				if hrp and hum and hum.Health > 0 and hrp.Position.Z < 55 and hrp.Position.Z > -90 then
-					turretShootTarget(hrp, hum)
-				end
-			end
-			task.wait(2)
-			roundTime = 120
-		end
-	end
-end)
--- 4. ОХРАННИКИ И ЖИВЫЕ БОТЫ
-local function createAvatarRig(name, cframe, isGuard, labelText, parentFolder)
-	local model = Instance.new("Model")
-	model.Name = name
-	local skins = {Color3.fromRGB(245, 205, 175), Color3.fromRGB(225, 180, 145), Color3.fromRGB(185, 135, 100)}
-	local skinCol = isGuard and Color3.fromRGB(15, 15, 18) or skins[math.random(1, #skins)]
-	local suitCol = isGuard and PINK or TEAL
-	local function makeLimb(n, sz, col, mat)
-		local p = Instance.new("Part")
-		p.Name = n p.Size = sz p.Color = col
-		p.Material = mat or Enum.Material.SmoothPlastic
-		p.CanCollide = (n == "Torso") p.CastShadow = true
-		p.Parent = model
-		return p
-	end
-	local hrp = makeLimb("HumanoidRootPart", Vector3.new(2, 2, 1), suitCol)
-	hrp.Transparency = 1 hrp.CanCollide = false
-	local torso = makeLimb("Torso", Vector3.new(2, 2, 1), suitCol, Enum.Material.Fabric)
-	local head = makeLimb("Head", Vector3.new(1.2, 1.2, 1.2), skinCol, Enum.Material.SmoothPlastic)
-	local hMesh = Instance.new("SpecialMesh", head)
-	hMesh.MeshType = Enum.MeshType.Head hMesh.Scale = Vector3.new(1.25, 1.25, 1.25)
-	local lArm = makeLimb("Left Arm", Vector3.new(1, 2, 1), suitCol, Enum.Material.Fabric)
-	local rArm = makeLimb("Right Arm", Vector3.new(1, 2, 1), suitCol, Enum.Material.Fabric)
-	local lLeg = makeLimb("Left Leg", Vector3.new(1, 2, 1), suitCol, Enum.Material.Fabric)
-	local rLeg = makeLimb("Right Leg", Vector3.new(1, 2, 1), suitCol, Enum.Material.Fabric)
-	local function joint(n, p0, p1, c0, c1)
-		local m = Instance.new("Motor6D", p0)
-		m.Name = n m.Part0 = p0 m.Part1 = p1 m.C0 = c0 m.C1 = c1
-	end
-	joint("RootJoint", hrp, torso, CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), math.rad(180), 0), CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), math.rad(180), 0))
-	joint("Neck", torso, head, CFrame.new(0, 1, 0) * CFrame.Angles(math.rad(-90), math.rad(180), 0), CFrame.new(0, -0.5, 0) * CFrame.Angles(math.rad(-90), math.rad(180), 0))
-	joint("Left Shoulder", torso, lArm, CFrame.new(-1, 0.5, 0) * CFrame.Angles(0, math.rad(-90), 0), CFrame.new(0.5, 0.5, 0) * CFrame.Angles(0, math.rad(-90), 0))
-	joint("Right Shoulder", torso, rArm, CFrame.new(1, 0.5, 0) * CFrame.Angles(0, math.rad(90), 0), CFrame.new(-0.5, 0.5, 0) * CFrame.Angles(0, math.rad(90), 0))
-	joint("Left Hip", torso, lLeg, CFrame.new(-1, -1, 0) * CFrame.Angles(0, math.rad(-90), 0), CFrame.new(-0.5, 1, 0) * CFrame.Angles(0, math.rad(-90), 0))
-	joint("Right Hip", torso, rLeg, CFrame.new(1, -1, 0) * CFrame.Angles(0, math.rad(90), 0), CFrame.new(0.5, 1, 0) * CFrame.Angles(0, math.rad(90), 0))
-	local hum = Instance.new("Humanoid", model)
-	hum.UseJumpPower = true hum.JumpPower = 56 hum.WalkSpeed = 16
-	if isGuard then
-		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-		local sGui = Instance.new("SurfaceGui", head) sGui.Face = Enum.NormalId.Front
-		local lbl = Instance.new("TextLabel", sGui)
-		lbl.Size = UDim2.new(1, 0, 1, 0) lbl.BackgroundTransparency = 1
-		lbl.Text = labelText lbl.Font = Enum.Font.GothamBlack lbl.TextSize = 68 lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-		local gun = Instance.new("Part", model)
-		gun.Name = "MP5" gun.Size = Vector3.new(0.28, 0.5, 2.2) gun.Color = Color3.fromRGB(20, 22, 28) gun.Material = Enum.Material.Metal gun.CanCollide = false
-		gun.CFrame = torso.CFrame * CFrame.new(0.3, -0.1, -0.75) * CFrame.Angles(0, math.rad(45), 0)
-		local weld = Instance.new("WeldConstraint", gun) weld.Part0 = torso weld.Part1 = gun
-	else
-		hum.DisplayName = "Участник " .. labelText
-		local bGui = Instance.new("SurfaceGui", torso) bGui.Face = Enum.NormalId.Back
-		local lbl = Instance.new("TextLabel", bGui)
-		lbl.Size = UDim2.new(1, 0, 1, 0) lbl.BackgroundTransparency = 1
-		lbl.Text = labelText lbl.Font = Enum.Font.GothamBlack lbl.TextSize = 52 lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-	end
-	model.PrimaryPart = hrp
-	model:PivotTo(cframe)
-	model.Parent = parentFolder
-	return model
-end
-local guardSpawns = {
-	{cf = CFrame.new(-7, 6.5, 96), sym = "○"},
-	{cf = CFrame.new(7, 6.5, 96), sym = "△"},
-	{cf = CFrame.new(-21, 6.5, 65) * CFrame.Angles(0, math.rad(165), 0), sym = "□"},
-	{cf = CFrame.new(21, 6.5, 65) * CFrame.Angles(0, math.rad(-165), 0), sym = "□"},
-	{cf = CFrame.new(-16, 6.5, -96), sym = "○"},
-	{cf = CFrame.new(16, 6.5, -96), sym = "○"},
-	{cf = CFrame.new(-22, 6.5, -124), sym = "△"},
-	{cf = CFrame.new(22, 6.5, -124), sym = "△"},
-	{cf = CFrame.new(-22, 6.5, -264), sym = "○"},
-	{cf = CFrame.new(22, 6.5, -264), sym = "○"},
-	{cf = CFrame.new(-22, 6.5, -412), sym = "□"},
-	{cf = CFrame.new(22, 6.5, -412), sym = "□"},
-	{cf = CFrame.new(-32, 6.5, -765), sym = "□"},
-	{cf = CFrame.new(32, 6.5, -765), sym = "□"}
-}
-for idx, g in ipairs(guardSpawns) do
-	local guardRig = createAvatarRig("Guard_" .. idx, g.cf, true, g.sym, guardsFolder)
-	local gHrp = guardRig:FindFirstChild("HumanoidRootPart")
-	if gHrp then
-		gHrp.Anchored = true
-		task.spawn(function()
-			while guardRig.Parent do
-				task.wait(0.15)
-				local nearest, dist = nil, 65
-				for _, pl in ipairs(Players:GetPlayers()) do
-					local pHrp = pl.Character and pl.Character:FindFirstChild("HumanoidRootPart")
-					if pHrp then
-						local d = (pHrp.Position - gHrp.Position).Magnitude
-						if d < dist then dist = d nearest = pHrp end
-					end
-				end
-				if nearest then
-					local lookPos = Vector3.new(nearest.Position.X, gHrp.Position.Y, nearest.Position.Z)
-					gHrp.CFrame = gHrp.CFrame:Lerp(CFrame.lookAt(gHrp.Position, lookPos), 0.25)
-				end
-			end
-		end)
-	end
-end
-local function getGlassPane(row, side)
-	for _, p in ipairs(glassFolder:GetChildren()) do
-		if p.Name == "GlassPane" and p:GetAttribute("Row") == row and p:GetAttribute("Side") == side then return p end
 	end
 	return nil
 end
-local function rebuildGlass()
-	for r = 1, 18 do
-		local safeSide = math.random(1, 2)
-		for s = 1, 2 do
-			local p = getGlassPane(r, s)
-			if p then
-				p:SetAttribute("IsSafe", s == safeSide)
-				p:SetAttribute("Broken", false)
-				p.Transparency = 0.38
-				p.CanCollide = true
-				for _, ch in ipairs(p:GetChildren()) do
-					if ch:IsA("BasePart") and ch.Name ~= "Sensor" then ch.Transparency = 0 end
-				end
-			end
-		end
+
+local world = findWorld()
+while not world do
+	task.wait(0.5)
+	world = findWorld()
+end
+
+local MAX_CP = world:GetAttribute("MaxCheckpoint")
+
+local checkpointParts = {}
+for _, p in ipairs(CollectionService:GetTagged("LF_Checkpoint")) do
+	if p:IsDescendantOf(world) then
+		checkpointParts[p:GetAttribute("Index")] = p
 	end
 end
-local function spawnAIBots()
-	botsFolder:ClearAllChildren()
-	local botNumbers = {"067", "218", "101", "199", "240", "001"}
-	for idx, numStr in ipairs(botNumbers) do
-		task.spawn(function()
-			task.wait((idx - 1) * 1.8)
-			local bot = createAvatarRig("Player_" .. numStr, CFrame.new(math.random(-12, 12), 6.5, -412), false, numStr, botsFolder)
-			local hum = bot:WaitForChild("Humanoid")
-			local hrp = bot:WaitForChild("HumanoidRootPart")
-			local lSh = bot.Torso:FindFirstChild("Left Shoulder")
-			local rSh = bot.Torso:FindFirstChild("Right Shoulder")
-			local lHp = bot.Torso:FindFirstChild("Left Hip")
-			local rHp = bot.Torso:FindFirstChild("Right Hip")
-			local origLSh, origRSh = lSh.C0, rSh.C0
-			local origLHp, origRHp = lHp.C0, rHp.C0
-			task.spawn(function()
-				local t = 0
-				while bot.Parent and hum.Health > 0 do
-					local dt = task.wait(0.04)
-					if hrp.AssemblyLinearVelocity.Magnitude > 1 then
-						t = t + dt * 10
-						local swing = math.sin(t) * 0.65
-						lSh.C0 = origLSh * CFrame.Angles(0, 0, swing)
-						rSh.C0 = origRSh * CFrame.Angles(0, 0, swing)
-						lHp.C0 = origLHp * CFrame.Angles(0, 0, -swing)
-						rHp.C0 = origRHp * CFrame.Angles(0, 0, -swing)
-					else
-						lSh.C0 = origLSh rSh.C0 = origRSh lHp.C0 = origLHp rHp.C0 = origRHp
-					end
-					if hrp.Position.Y < -25 then
-						hum.Health = 0
-						task.wait(1.5)
-						if bot.Parent then bot:Destroy() end
-					end
-				end
-			end)
-			for row = 1, 18 do
-				if not bot.Parent or hum.Health <= 0 then break end
-				task.wait(math.random(3, 7) / 10)
-				local p1, p2 = getGlassPane(row, 1), getGlassPane(row, 2)
-				local chosenSide = math.random(1, 2)
-				if p1 and p1:GetAttribute("Broken") then chosenSide = 2 end
-				if p2 and p2:GetAttribute("Broken") then chosenSide = 1 end
-				local targetPane = (chosenSide == 1) and p1 or p2
-				if targetPane and bot.Parent and hum.Health > 0 then
-					hum:MoveTo(targetPane.Position + Vector3.new(0, 1, 0))
-					task.wait(0.08)
-					hum.Jump = true
-					hum.MoveToFinished:Wait()
-				end
-			end
-			if bot.Parent and hum.Health > 0 then
-				hum:MoveTo(Vector3.new(0, 4, -770))
-				hum.Jump = true
-				task.wait(3)
-				if bot.Parent then bot:Destroy() end
-			end
-		end)
-	end
-end
-ctrlRemote.OnServerEvent:Connect(function(_, action)
-	if action == "ResetBridge" then rebuildGlass() elseif action == "SpawnBots" then spawnAIBots() end
-end)
-chatRemote.OnServerEvent:Connect(function(player, msg)
-	if type(msg) == "string" and #msg > 0 then chatRemote:FireAllClients(player.Name, msg:sub(1, 120)) end
-end)
-local savedCP = {}
-for _, cp in ipairs(cpsFolder:GetChildren()) do
-	cp.Touched:Connect(function(hit)
-		local p = Players:GetPlayerFromCharacter(hit.Parent)
-		if p and p:FindFirstChild("leaderstats") then
-			local stageNum = tonumber(cp.Name)
-			if stageNum and stageNum > p.leaderstats.Stage.Value then
-				p.leaderstats.Stage.Value = stageNum
-				savedCP[p] = cp.CFrame + Vector3.new(0, 4, 0)
-			end
-		end
+
+---------------------------------------------------------------------
+-- ДАННЫЕ
+---------------------------------------------------------------------
+local store = nil
+do
+	local ok, result = pcall(function()
+		return DataStoreService:GetDataStore(DATASTORE_NAME)
 	end)
-end
-local winDb = {}
-winPad.Touched:Connect(function(hit)
-	local p = Players:GetPlayerFromCharacter(hit.Parent)
-	if p and not winDb[p] and p:FindFirstChild("leaderstats") then
-		winDb[p] = true
-		p.leaderstats.Wins.Value += 1
-		p.leaderstats.Stage.Value = 1
-		savedCP[p] = nil
-		local hrp = hit.Parent:FindFirstChild("HumanoidRootPart")
-		if hrp then hrp.CFrame = CFrame.new(0, 8, 125) end
-		rebuildGlass()
-		task.wait(2)
-		winDb[p] = nil
+	if ok then
+		store = result
+	else
+		warn("[Lost Forest] DataStore недоступен: " .. tostring(result))
 	end
-end)
-Players.PlayerAdded:Connect(function(p)
-	local ls = Instance.new("Folder", p) ls.Name = "leaderstats"
-	local st = Instance.new("IntValue", ls) st.Name = "Stage" st.Value = 1
-	local wn = Instance.new("IntValue", ls) wn.Name = "Wins" wn.Value = 0
-	p.CharacterAdded:Connect(function(c)
-		local hrp = c:WaitForChild("HumanoidRootPart")
-		local hum = c:WaitForChild("Humanoid")
-		task.wait(0.15)
-		if savedCP[p] then
-			hrp.CFrame = savedCP[p]
+end
+
+local profiles = {}
+
+local function defaultData()
+	return {
+		coins = 0, crystals = 0, checkpoint = 0, elapsed = 0, best = 0, finishes = 0,
+		owned = {}, equipped = {}, collected = {}, chests = {},
+	}
+end
+
+local function loadData(player)
+	local data = defaultData()
+	if not store then
+		return data, false
+	end
+	for attempt = 1, 3 do
+		local ok, result = pcall(function()
+			return store:GetAsync("p_" .. player.UserId)
+		end)
+		if ok then
+			if type(result) == "table" then
+				for key, value in pairs(result) do
+					if type(value) == type(data[key]) then
+						data[key] = value
+					end
+				end
+			end
+			data.checkpoint = math.clamp(data.checkpoint, 0, MAX_CP)
+			return data, true
+		end
+		warn("[Lost Forest] Ошибка загрузки: " .. tostring(result))
+		task.wait(attempt * 2)
+	end
+	-- Не загрузилось: играть можно, но не перезаписываем старый прогресс
+	return data, false
+end
+
+local function currentElapsed(profile)
+	if profile.finished then
+		return profile.data.elapsed
+	end
+	return profile.data.elapsed + (os.clock() - profile.sessionStart)
+end
+
+local function saveData(player)
+	local profile = profiles[player]
+	if not profile or not profile.loaded or not store then
+		return
+	end
+	local snapshot = table.clone(profile.data)
+	snapshot.elapsed = currentElapsed(profile)
+	local ok, err = pcall(function()
+		store:UpdateAsync("p_" .. player.UserId, function()
+			return snapshot
+		end)
+	end)
+	if not ok then
+		warn("[Lost Forest] Ошибка сохранения: " .. tostring(err))
+	end
+end
+
+---------------------------------------------------------------------
+-- СОСТОЯНИЕ КЛИЕНТА
+---------------------------------------------------------------------
+local function pushState(player)
+	local profile = profiles[player]
+	if not profile then
+		return
+	end
+	local d = profile.data
+	stateEvent:FireClient(player, {
+		coins = d.coins,
+		crystals = d.crystals,
+		checkpoint = d.checkpoint,
+		maxCheckpoint = MAX_CP,
+		elapsed = currentElapsed(profile),
+		finished = profile.finished,
+		best = d.best,
+		owned = d.owned,
+		equipped = d.equipped,
+		collected = d.collected,
+		chests = d.chests,
+		catalog = CATALOG,
+		saving = profile.loaded,
+	})
+	local stats = player:FindFirstChild("leaderstats")
+	if stats then
+		stats.Coins.Value = d.coins
+		stats.Stage.Value = d.checkpoint
+	end
+end
+
+local function notify(player, text)
+	notifyEvent:FireClient(player, text)
+end
+
+---------------------------------------------------------------------
+-- КОСМЕТИКА
+---------------------------------------------------------------------
+local function weldPart(character, head, props, offset)
+	local p = Instance.new("Part")
+	p.CanCollide = false
+	p.CanTouch = false
+	p.CanQuery = false
+	p.Massless = true
+	for key, value in pairs(props) do
+		p[key] = value
+	end
+	p.CFrame = head.CFrame * offset
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = head
+	weld.Part1 = p
+	weld.Parent = p
+	p.Parent = character:FindFirstChild("LF_Cosmetics")
+	return p
+end
+
+local function applyCosmetics(player)
+	local profile = profiles[player]
+	local character = player.Character
+	if not profile or not character then
+		return
+	end
+	local head = character:FindFirstChild("Head")
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not head or not root then
+		return
+	end
+	local old = character:FindFirstChild("LF_Cosmetics")
+	if old then
+		old:Destroy()
+	end
+	for _, child in ipairs(root:GetChildren()) do
+		if child.Name:sub(1, 3) == "LF_" then
+			child:Destroy()
+		end
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "LF_Cosmetics"
+	folder.Parent = character
+
+	local equipped = profile.data.equipped
+
+	if equipped.trail then
+		local a0 = Instance.new("Attachment")
+		a0.Name = "LF_A0"
+		a0.Position = Vector3.new(0, 1, 0)
+		a0.Parent = root
+		local a1 = Instance.new("Attachment")
+		a1.Name = "LF_A1"
+		a1.Position = Vector3.new(0, -1.5, 0)
+		a1.Parent = root
+		local trail = Instance.new("Trail")
+		trail.Attachment0 = a0
+		trail.Attachment1 = a1
+		trail.Lifetime = 0.6
+		trail.Transparency = NumberSequence.new(0.2, 1)
+		if equipped.trail == "trail_fire" then
+			trail.Color = ColorSequence.new(Color3.fromRGB(255, 200, 60), Color3.fromRGB(230, 60, 30))
+			trail.LightEmission = 0.8
 		else
-			hrp.CFrame = CFrame.new(math.random(-14, 14), 8, 128)
+			trail.Color = ColorSequence.new(Color3.fromRGB(150, 230, 90), Color3.fromRGB(40, 130, 60))
 		end
-		local bc = c:FindFirstChildOfClass("BodyColors")
-		if bc then bc.TorsoColor3 = TEAL bc.LeftLegColor3 = TEAL bc.RightLegColor3 = TEAL end
-		task.spawn(function()
-			while c.Parent and hum.Health > 0 do
-				task.wait(0.2)
-				if hrp.Position.Y < -35 then hum.Health = 0 end
-			end
+		trail.Parent = folder
+	end
+
+	if equipped.hat == "hat_ranger" then
+		local brown = Color3.fromRGB(118, 82, 46)
+		weldPart(character, head, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.2, 2.4, 2.4), Color = brown },
+		CFrame.new(0, 0.6, 0) * CFrame.Angles(0, 0, math.rad(90)))
+		weldPart(character, head, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.7, 1.3, 1.3), Color = brown },
+		CFrame.new(0, 1.0, 0) * CFrame.Angles(0, 0, math.rad(90)))
+	elseif equipped.hat == "hat_crown" then
+		for i = 1, 8 do
+			local a = i / 8 * math.pi * 2
+			weldPart(character, head, {
+				Size = Vector3.new(0.25, i % 2 == 0 and 0.9 or 0.6, 0.25),
+				Color = i % 2 == 0 and Color3.fromRGB(255, 205, 60) or Color3.fromRGB(90, 200, 90),
+				Material = Enum.Material.Metal,
+			}, CFrame.new(math.cos(a) * 0.65, 0.9, math.sin(a) * 0.65))
+		end
+	end
+
+	if equipped.aura == "aura_firefly" then
+		local emitter = Instance.new("ParticleEmitter")
+		emitter.Name = "LF_Aura"
+		emitter.Color = ColorSequence.new(Color3.fromRGB(220, 255, 120))
+		emitter.LightEmission = 1
+		emitter.Size = NumberSequence.new(0.25, 0)
+		emitter.Lifetime = NumberRange.new(1, 2)
+		emitter.Rate = 14
+		emitter.Speed = NumberRange.new(1, 2.5)
+		emitter.SpreadAngle = Vector2.new(180, 180)
+		emitter.Parent = root
+	end
+
+	-- Питомца рисует каждый клиент по этому атрибуту
+	player:SetAttribute("LF_Pet", equipped.pet or "")
+end
+
+---------------------------------------------------------------------
+-- ПЕРЕМЕЩЕНИЕ
+---------------------------------------------------------------------
+local function spawnCFrame(index)
+	local gate = checkpointParts[index]
+	if gate then
+		return gate:GetAttribute("Spawn")
+	end
+	return world:GetAttribute("StartSpawn")
+end
+
+local function respawn(player)
+	local profile = profiles[player]
+	local character = player.Character
+	if not profile or not character then
+		return
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return
+	end
+	local target = spawnCFrame(profile.data.checkpoint)
+	-- при StreamingEnabled заранее подгружаем место появления
+	task.spawn(function()
+		pcall(function()
+			player:RequestStreamAroundAsync(target.Position)
 		end)
 	end)
+	character:PivotTo(target)
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+end
+
+local function playerFromHit(hit)
+	local model = hit:FindFirstAncestorOfClass("Model")
+	if not model then
+		return nil
+	end
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+	if not humanoid or humanoid.Health <= 0 then
+		return nil
+	end
+	local player = Players:GetPlayerFromCharacter(model)
+	if player and profiles[player] then
+		return player
+	end
+	return nil
+end
+
+---------------------------------------------------------------------
+-- ВЗАИМОДЕЙСТВИЯ
+---------------------------------------------------------------------
+local function reward(player, coins, crystals)
+	local d = profiles[player].data
+	d.coins = d.coins + coins
+	d.crystals = d.crystals + crystals
+	pushState(player)
+end
+
+for index, gate in pairs(checkpointParts) do
+	gate.Touched:Connect(function(hit)
+		local player = playerFromHit(hit)
+		if not player then
+			return
+		end
+		local d = profiles[player].data
+		if index == d.checkpoint + 1 then
+			d.checkpoint = index
+			reward(player, 10, 0)
+			notify(player, "Чекпоинт " .. index .. " из " .. MAX_CP .. "  (+10 монет)")
+			task.spawn(saveData, player)
+		end
+	end)
+end
+
+local function bindPickup(tag, coins, crystals)
+	for _, item in ipairs(CollectionService:GetTagged(tag)) do
+		local id = item:GetAttribute("Id")
+		item.Touched:Connect(function(hit)
+			local player = playerFromHit(hit)
+			if player and not profiles[player].data.collected[id] then
+				profiles[player].data.collected[id] = true
+				reward(player, coins, crystals)
+			end
+		end)
+	end
+end
+bindPickup("LF_Coin", 1, 0)
+bindPickup("LF_Crystal", 0, 1)
+
+for _, body in ipairs(CollectionService:GetTagged("LF_Chest")) do
+	local prompt = body:FindFirstChild("OpenPrompt")
+	local id = body:GetAttribute("Id")
+	if prompt then
+		prompt.Triggered:Connect(function(player)
+			local profile = profiles[player]
+			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+			if not profile or not root or (root.Position - body.Position).Magnitude > 16 then
+				return
+			end
+			if profile.data.chests[id] then
+				notify(player, "Этот сундук вы уже открыли")
+				return
+			end
+			profile.data.chests[id] = true
+			player.Character:SetAttribute("LF_Interact", Workspace:GetServerTimeNow())
+			reward(player, 75, 4)
+			notify(player, "Секрет найден! +75 монет, +4 кристалла")
+			task.spawn(saveData, player)
+		end)
+	end
+end
+
+local killDebounce = {}
+local function kill(player, text)
+	if killDebounce[player] then
+		return
+	end
+	killDebounce[player] = true
+	respawn(player)
+	if text then
+		notify(player, text)
+	end
+	task.delay(1, function()
+		killDebounce[player] = nil
+	end)
+end
+
+for _, zone in ipairs(CollectionService:GetTagged("LF_Kill")) do
+	zone.Touched:Connect(function(hit)
+		local player = playerFromHit(hit)
+		if player then
+			kill(player, "Вы сорвались! Возврат к чекпоинту")
+		end
+	end)
+end
+
+for _, gate in ipairs(CollectionService:GetTagged("LF_Finish")) do
+	gate.Touched:Connect(function(hit)
+		local player = playerFromHit(hit)
+		if not player then
+			return
+		end
+		local profile = profiles[player]
+		local d = profile.data
+		if profile.finished or d.checkpoint < MAX_CP then
+			return
+		end
+		local time = currentElapsed(profile)
+		profile.finished = true
+		d.elapsed = time
+		d.finishes = d.finishes + 1
+		if d.best == 0 or time < d.best then
+			d.best = time
+		end
+		reward(player, 200, 10)
+		notify(player, string.format("ФИНИШ! Время: %d:%02d. Награда: 200 монет и 10 кристаллов",
+			math.floor(time / 60), math.floor(time % 60)))
+		if BADGE_ID > 0 then
+			pcall(function()
+				game:GetService("BadgeService"):AwardBadge(player.UserId, BADGE_ID)
+			end)
+		end
+		task.spawn(saveData, player)
+	end)
+end
+
+---------------------------------------------------------------------
+-- МАГАЗИН И КНОПКИ
+---------------------------------------------------------------------
+shopFunction.OnServerInvoke = function(player, action, itemId)
+	local profile = profiles[player]
+	if not profile or type(action) ~= "string" or type(itemId) ~= "string" then
+		return false, "Ошибка запроса"
+	end
+	local item = ITEMS[itemId]
+	if not item then
+		return false, "Нет такого предмета"
+	end
+	local d = profile.data
+	if action == "buy" then
+		if d.owned[itemId] then
+			return false, "Уже куплено"
+		end
+		if d.coins < item.coins or d.crystals < item.crystals then
+			return false, "Не хватает монет или кристаллов"
+		end
+		d.coins = d.coins - item.coins
+		d.crystals = d.crystals - item.crystals
+		d.owned[itemId] = true
+		d.equipped[item.slot] = itemId
+	elseif action == "equip" then
+		if not d.owned[itemId] then
+			return false, "Сначала купите"
+		end
+		if d.equipped[item.slot] == itemId then
+			d.equipped[item.slot] = nil
+		else
+			d.equipped[item.slot] = itemId
+		end
+	else
+		return false, "Ошибка запроса"
+	end
+	applyCosmetics(player)
+	pushState(player)
+	task.spawn(saveData, player)
+	return true, "Готово"
+end
+
+local lastAction = {}
+actionEvent.OnServerEvent:Connect(function(player, action)
+	local profile = profiles[player]
+	if not profile then
+		return
+	end
+	if action == "ready" then
+		pushState(player)
+		return
+	end
+	if lastAction[player] and os.clock() - lastAction[player] < 1 then
+		return
+	end
+	lastAction[player] = os.clock()
+	if action == "return" then
+		respawn(player)
+	elseif action == "restart" then
+		local d = profile.data
+		d.checkpoint = 0
+		d.collected = {}
+		d.elapsed = 0
+		profile.sessionStart = os.clock()
+		profile.finished = false
+		respawn(player)
+		pushState(player)
+	end
 end)
-task.delay(2, spawnAIBots)
 
----
+---------------------------------------------------------------------
+-- ИГРОКИ
+---------------------------------------------------------------------
+local function onCharacter(player, character)
+	local root = character:WaitForChild("HumanoidRootPart", 10)
+	local humanoid = character:WaitForChild("Humanoid", 10)
+	character:WaitForChild("Head", 10)
+	if not root or not humanoid then
+		return
+	end
+	task.wait(0.3)
+	if player.Character ~= character then
+		return
+	end
+	humanoid.WalkSpeed = 16
+	respawn(player)
+	applyCosmetics(player)
+end
 
-### Шаг 4. Код для `3_BlackoutMovement` (`StarterPlayer → StarterCharacterScripts`)
-Вставь этот код внутрь локального скрипта `3_BlackoutMovement` — он добавляет **реалистичную камеру (покачивание при шаге/беге, наклон при поворотах, плавный FOV), паркур-перепрыгивание препятствий на `Space` вблизи барьера, подкат на `C` и стамину на 20 секунд без цифр**:
+local function onPlayer(player)
+	if profiles[player] then
+		return
+	end
+	local data, loaded = loadData(player)
+	if not player.Parent then
+		return
+	end
+	profiles[player] = { data = data, loaded = loaded, sessionStart = os.clock(), finished = false }
 
-	```lua
+	local stats = Instance.new("Folder")
+	stats.Name = "leaderstats"
+	for _, name in ipairs({ "Coins", "Stage" }) do
+		local value = Instance.new("IntValue")
+		value.Name = name
+		value.Parent = stats
+	end
+	stats.Parent = player
+
+	player.CharacterAdded:Connect(function(character)
+		onCharacter(player, character)
+	end)
+	if player.Character then
+		task.spawn(onCharacter, player, player.Character)
+	end
+	pushState(player)
+	if not loaded then
+		notify(player, "Сохранение недоступно: прогресс действует только в этой сессии")
+	end
+end
+
+Players.PlayerAdded:Connect(onPlayer)
+for _, player in ipairs(Players:GetPlayers()) do
+	task.spawn(onPlayer, player)
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	saveData(player)
+	profiles[player] = nil
+	killDebounce[player] = nil
+	lastAction[player] = nil
+end)
+
+game:BindToClose(function()
+	local pending = 0
+	for player in pairs(profiles) do
+		pending = pending + 1
+		task.spawn(function()
+			saveData(player)
+			pending = pending - 1
+		end)
+	end
+	local started = os.clock()
+	while pending > 0 and os.clock() - started < 25 do
+		task.wait(0.2)
+	end
+end)
+
+task.spawn(function()
+	while true do
+		task.wait(120)
+		for player in pairs(profiles) do
+			task.spawn(saveData, player)
+		end
+	end
+end)
+
+---------------------------------------------------------------------
+-- КАМНЕПАД
+---------------------------------------------------------------------
+local rockZones = CollectionService:GetTagged("LF_RockZone")
+local random = Random.new()
+
+local function dropRock(zone)
+	local x = zone.Position.X + random:NextNumber(-zone.Size.X / 2, zone.Size.X / 2)
+	local z = zone.Position.Z + random:NextNumber(-zone.Size.Z / 2, zone.Size.Z / 2)
+	local groundY = world:GetAttribute("Origin").Y
+
+	local warning = Instance.new("Part")
+	warning.Anchored = true
+	warning.CanCollide = false
+	warning.CanTouch = false
+	warning.CanQuery = false
+	warning.Shape = Enum.PartType.Cylinder
+	warning.Size = Vector3.new(0.1, 6, 6)
+	warning.CFrame = CFrame.new(x, groundY + 0.4, z) * CFrame.Angles(0, 0, math.rad(90))
+	warning.Color = Color3.fromRGB(255, 70, 50)
+	warning.Material = Enum.Material.Neon
+	warning.Transparency = 0.5
+	warning.Parent = world
+
+	task.delay(1.1, function()
+		warning:Destroy()
+		local rock = Instance.new("Part")
+		rock.Name = "FallingRock"
+		rock.Shape = Enum.PartType.Ball
+		local size = random:NextNumber(3, 5)
+		rock.Size = Vector3.new(size, size, size)
+		rock.Position = Vector3.new(x, zone.Position.Y, z)
+		rock.Material = Enum.Material.Slate
+		rock.Color = Color3.fromRGB(120, 112, 100)
+		rock.Parent = world
+		rock:SetNetworkOwner(nil)
+		rock.Touched:Connect(function(hit)
+			local player = playerFromHit(hit)
+			if player and rock.AssemblyLinearVelocity.Magnitude > 14 then
+				kill(player, "Вас задел камнепад")
+			end
+		end)
+		task.delay(5, function()
+			rock:Destroy()
+		end)
+	end)
+end
+
+local function zoneOccupied(zone)
+	for _, player in ipairs(Players:GetPlayers()) do
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if root and math.abs(root.Position.Z - zone.Position.Z) < 22
+			and math.abs(root.Position.X - zone.Position.X) < 22 then
+			return true
+		end
+	end
+	return false
+end
+
+task.spawn(function()
+	while true do
+		local heavy = world:GetAttribute("Weather") == "rockfall"
+		task.wait(heavy and 0.7 or 1.9)
+		for _, zone in ipairs(rockZones) do
+			if (heavy or zoneOccupied(zone)) and random:NextNumber() < 0.6 then
+				dropRock(zone)
+			end
+		end
+	end
+end)
+
+---------------------------------------------------------------------
+-- ПАДЕНИЕ ДЕРЕВЬЕВ
+---------------------------------------------------------------------
+local fallTrees = CollectionService:GetTagged("LF_FallTree")
+
+local function fellTree(tree)
+	if tree:GetAttribute("Busy") then
+		return
+	end
+	tree:SetAttribute("Busy", true)
+	local base = tree:GetAttribute("Base")
+	local side = tree:GetAttribute("Side")
+	local falling = false
+	local connections = {}
+	for _, p in ipairs(tree:GetDescendants()) do
+		if p:IsA("BasePart") and p.CanCollide then
+			p.CanTouch = true
+			table.insert(connections, p.Touched:Connect(function(hit)
+				local player = falling and playerFromHit(hit)
+				if player then
+					kill(player, "Вас накрыло падающим деревом")
+				end
+			end))
+		end
+	end
+
+	-- Предупреждающее дрожание
+	for i = 1, 30 do
+		tree:PivotTo(base * CFrame.Angles(0, 0, math.sin(i * 1.7) * 0.015))
+		task.wait(0.05)
+	end
+
+	falling = true
+	local t = 0
+	while t < 1.8 do
+		t = t + RunService.Heartbeat:Wait()
+		local alpha = math.min(t / 1.8, 1)
+		tree:PivotTo(base * CFrame.Angles(0, 0, side * math.rad(87) * alpha * alpha))
+	end
+	falling = false
+	for _, connection in ipairs(connections) do
+		connection:Disconnect()
+	end
+
+	task.wait(9)
+	t = 0
+	while t < 3 do
+		t = t + RunService.Heartbeat:Wait()
+		local alpha = 1 - math.min(t / 3, 1)
+		tree:PivotTo(base * CFrame.Angles(0, 0, side * math.rad(87) * alpha))
+	end
+	tree:PivotTo(base)
+	tree:SetAttribute("Busy", false)
+end
+
+---------------------------------------------------------------------
+-- СЛУЧАЙНЫЕ СОБЫТИЯ
+---------------------------------------------------------------------
+local EVENTS = {
+	{ id = "rain", duration = 35, text = "Начинается дождь" },
+	{ id = "storm", duration = 30, text = "Надвигается шторм!" },
+	{ id = "rockfall", duration = 22, text = "Камнепад в ущелье!" },
+	{ id = "treefall", duration = 18, text = "Трещат деревья: берегитесь!" },
+}
+
+task.spawn(function()
+	local previous = nil
+	while true do
+		task.wait(random:NextNumber(45, 80))
+		local event = EVENTS[random:NextInteger(1, #EVENTS)]
+		if event == previous then
+			event = EVENTS[event == EVENTS[1] and 2 or 1]
+		end
+		previous = event
+		world:SetAttribute("Weather", event.id)
+		notifyEvent:FireAllClients(event.text)
+		if event.id == "treefall" or event.id == "storm" then
+			for _, tree in ipairs(fallTrees) do
+				task.delay(random:NextNumber(1, 8), fellTree, tree)
+			end
+		end
+		task.wait(event.duration)
+		world:SetAttribute("Weather", "clear")
+	end
+end)
+--[[
+	LOST FOREST: клиент (интерфейс, платформы, погода, питомцы, бег)
+	Тип: LocalScript
+	Куда: StarterPlayer > StarterPlayerScripts
+	Имя: LF_ClientGame
+]]
+
 local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CollectionService = game:GetService("CollectionService")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local TweenService = game:GetService("TweenService")
 
 local player = Players.LocalPlayer
-local char = script.Parent
-local hum = char:WaitForChild("Humanoid")
-local hrp = char:WaitForChild("HumanoidRootPart")
-local cam = workspace.CurrentCamera
+local remotes = ReplicatedStorage:WaitForChild("LF_Remotes")
+local stateEvent = remotes:WaitForChild("State")
+local notifyEvent = remotes:WaitForChild("Notify")
+local actionEvent = remotes:WaitForChild("Action")
+local shopFunction = remotes:WaitForChild("Shop")
 
-hum.UseJumpPower = true
-hum.JumpPower = 56
+local state = nil
+local stateReceived = 0
 
--- Реалистичные анимации
-local animate = char:FindFirstChild("Animate")
-if animate then
-	if animate:FindFirstChild("run") and animate.run:FindFirstChild("RunAnim") then animate.run.RunAnim.AnimationId = "rbxassetid://913376220" end
-	if animate:FindFirstChild("walk") and animate.walk:FindFirstChild("WalkAnim") then animate.walk.WalkAnim.AnimationId = "rbxassetid://913402848" end
-	if animate:FindFirstChild("jump") and animate.jump:FindFirstChild("JumpAnim") then animate.jump.JumpAnim.AnimationId = "rbxassetid://507765000" end
-	if animate:FindFirstChild("idle") and animate.idle:FindFirstChild("Animation1") then animate.idle.Animation1.AnimationId = "rbxassetid://507766666" end
+---------------------------------------------------------------------
+-- ИНТЕРФЕЙС
+---------------------------------------------------------------------
+local function make(className, props, parent)
+	local obj = Instance.new(className)
+	for key, value in pairs(props) do
+		obj[key] = value
+	end
+	obj.Parent = parent
+	return obj
 end
 
--- Полоска стамины (20 секунд, без цифр)
-local MAX_STAMINA = 20
-local stamina = MAX_STAMINA
-local exhausted = false
+local gui = make("ScreenGui", { Name = "LF_UI", ResetOnSpawn = false }, player:WaitForChild("PlayerGui"))
 
-local pGui = player:WaitForChild("PlayerGui")
-if pGui:FindFirstChild("StaminaUI") then pGui.StaminaUI:Destroy() end
+local DARK = Color3.fromRGB(28, 48, 36)
+local GREEN = Color3.fromRGB(66, 140, 86)
+local CREAM = Color3.fromRGB(246, 242, 222)
 
-local gui = Instance.new("ScreenGui", pGui)
-gui.Name = "StaminaUI"
-gui.ResetOnSpawn = false
+local function round(obj, radius)
+	make("UICorner", { CornerRadius = UDim.new(0, radius or 10) }, obj)
+end
 
-local bg = Instance.new("Frame", gui)
-bg.Size = UDim2.new(0, 310, 0, 14)
-bg.Position = UDim2.new(0.5, -155, 0.92, 0)
-bg.BackgroundColor3 = Color3.fromRGB(18, 20, 28)
-bg.BorderSizePixel = 0
-Instance.new("UICorner", bg).CornerRadius = UDim.new(1, 0)
+local function panel(props, parent)
+	props.BackgroundColor3 = props.BackgroundColor3 or DARK
+	props.BorderSizePixel = 0
+	local frame = make("Frame", props, parent)
+	round(frame)
+	return frame
+end
 
-local stroke = Instance.new("UIStroke", bg)
-stroke.Color = Color3.fromRGB(237, 27, 118)
-stroke.Thickness = 1.8
+local function label(props, parent)
+	props.BackgroundTransparency = 1
+	props.TextColor3 = props.TextColor3 or CREAM
+	props.Font = props.Font or Enum.Font.GothamBold
+	props.TextSize = props.TextSize or 16
+	return make("TextLabel", props, parent)
+end
 
-local bar = Instance.new("Frame", bg)
-bar.Size = UDim2.new(1, 0, 1, 0)
-bar.BackgroundColor3 = Color3.fromRGB(36, 159, 156)
-bar.BorderSizePixel = 0
-Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+local function button(props, parent)
+	props.BackgroundColor3 = props.BackgroundColor3 or GREEN
+	props.BorderSizePixel = 0
+	props.TextColor3 = CREAM
+	props.Font = Enum.Font.GothamBold
+	props.TextSize = props.TextSize or 15
+	local b = make("TextButton", props, parent)
+	round(b)
+	return b
+end
 
-local restoreRemote = ReplicatedStorage:FindFirstChild("RestoreStaminaEvent")
-if restoreRemote then
-	restoreRemote.OnClientEvent:Connect(function()
-		stamina = MAX_STAMINA
-		exhausted = false
+local stats = panel({ Position = UDim2.new(0, 12, 0, 12), Size = UDim2.fromOffset(230, 126), BackgroundTransparency = 0.15 }, gui)
+local lines = {}
+for i = 1, 4 do
+	lines[i] = label({
+		Position = UDim2.new(0, 12, 0, 6 + (i - 1) * 28),
+		Size = UDim2.new(1, -24, 0, 26),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = "",
+	}, stats)
+end
+
+local progressBack = panel({ Position = UDim2.new(0, 12, 0, 144), Size = UDim2.fromOffset(230, 10) }, gui)
+local progressFill = panel({ Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.fromRGB(150, 224, 100) }, progressBack)
+
+local toast = label({
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, 70),
+	Size = UDim2.new(0.6, 0, 0, 54),
+	TextSize = 22,
+	TextWrapped = true,
+	TextStrokeTransparency = 0.3,
+	Text = "",
+}, gui)
+
+local toastId = 0
+local function showToast(text)
+	toastId = toastId + 1
+	local id = toastId
+	toast.Text = text
+	task.delay(3.5, function()
+		if toastId == id then
+			toast.Text = ""
+		end
 	end)
 end
+notifyEvent.OnClientEvent:Connect(showToast)
 
--- Паркур-перепрыгивание препятствий (Vault) и подкат (Slide на клавишу C) как в Blackout Revival
-local sliding = false
-local vaultCooldown = false
+local bar = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 1),
+	Position = UDim2.new(0.5, 0, 1, -90),
+	Size = UDim2.fromOffset(460, 40),
+	BackgroundTransparency = 1,
+}, gui)
+make("UIListLayout", {
+	FillDirection = Enum.FillDirection.Horizontal,
+	HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	Padding = UDim.new(0, 8),
+}, bar)
 
-local function tryParkourVault()
-	if vaultCooldown or sliding then return end
-	local params = RaycastParams.new()
-	params.FilterDescendantsInstances = {char}
-	params.FilterType = Enum.RaycastFilterType.Exclude
+local shopButton = button({ Size = UDim2.fromOffset(108, 40), Text = "Магазин" }, bar)
+local returnButton = button({ Size = UDim2.fromOffset(108, 40), Text = "Чекпоинт" }, bar)
+local restartButton = button({ Size = UDim2.fromOffset(108, 40), Text = "Заново" }, bar)
+local sprintButton = button({ Size = UDim2.fromOffset(108, 40), Text = "Бег: выкл" }, bar)
 
-	local hit = workspace:Raycast(hrp.Position, hrp.CFrame.LookVector * 4.5, params)
-	if hit and hit.Instance and hit.Instance.Size.Y <= 6.5 then
-		vaultCooldown = true
-		stamina = math.max(0, stamina - 1.2)
-		local bv = Instance.new("BodyVelocity", hrp)
-		bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-		bv.Velocity = hrp.CFrame.LookVector * 24 + Vector3.new(0, 26, 0)
-		task.delay(0.22, function()
-			bv:Destroy()
-		end)
-		task.delay(0.65, function()
-			vaultCooldown = false
-		end)
+local shop = panel({
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.new(0, 380, 0.6, 0),
+	Visible = false,
+}, gui)
+label({ Size = UDim2.new(1, -50, 0, 42), Text = "Лесная лавка", TextSize = 22 }, shop)
+local closeShop = button({ Position = UDim2.new(1, -44, 0, 6), Size = UDim2.fromOffset(36, 32), Text = "X" }, shop)
+local list = make("ScrollingFrame", {
+	Position = UDim2.new(0, 10, 0, 48),
+	Size = UDim2.new(1, -20, 1, -58),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 6,
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+}, shop)
+make("UIListLayout", { Padding = UDim.new(0, 6) }, list)
+
+local shopRows = {}
+local function refreshShop()
+	if not state then
+		return
+	end
+	for _, item in ipairs(state.catalog) do
+		local row = shopRows[item.id]
+		if not row then
+			local frame = panel({ Size = UDim2.new(1, -10, 0, 50), BackgroundColor3 = Color3.fromRGB(42, 70, 52) }, list)
+			label({
+				Position = UDim2.new(0, 10, 0, 4), Size = UDim2.new(1, -130, 0, 22),
+				TextXAlignment = Enum.TextXAlignment.Left, Text = item.name,
+			}, frame)
+			label({
+				Position = UDim2.new(0, 10, 0, 26), Size = UDim2.new(1, -130, 0, 18),
+				TextXAlignment = Enum.TextXAlignment.Left, TextSize = 13, Font = Enum.Font.Gotham,
+				Text = item.coins .. " монет, " .. item.crystals .. " крист.",
+			}, frame)
+			local action = button({ Position = UDim2.new(1, -112, 0, 8), Size = UDim2.fromOffset(104, 34), Text = "" }, frame)
+			action.Activated:Connect(function()
+				local verb = state.owned[item.id] and "equip" or "buy"
+				local ok, success, message = pcall(function()
+					return shopFunction:InvokeServer(verb, item.id)
+				end)
+				if ok and not success then
+					showToast(message)
+				end
+			end)
+			row = { button = action }
+			shopRows[item.id] = row
+		end
+		if state.equipped[item.slot] == item.id then
+			row.button.Text = "Снять"
+		elseif state.owned[item.id] then
+			row.button.Text = "Надеть"
+		else
+			row.button.Text = "Купить"
+		end
 	end
 end
 
-local function trySlide()
-	if sliding or exhausted or stamina < 2 then return end
-	if hum.MoveDirection.Magnitude < 0.1 then return end
-	sliding = true
-	stamina = math.max(0, stamina - 2.0)
+shopButton.Activated:Connect(function()
+	shop.Visible = not shop.Visible
+end)
+closeShop.Activated:Connect(function()
+	shop.Visible = false
+end)
+returnButton.Activated:Connect(function()
+	actionEvent:FireServer("return")
+end)
 
-	local bv = Instance.new("BodyVelocity", hrp)
-	bv.MaxForce = Vector3.new(1e5, 0, 1e5)
-	bv.Velocity = hrp.CFrame.LookVector * 36
-	hum.HipHeight = 0.2
-
-	task.delay(0.45, function()
-		bv:Destroy()
-		hum.HipHeight = 2.0
-		sliding = false
-	end)
-end
-
-UIS.InputBegan:Connect(function(input, gp)
-	if gp then return end
-	if input.KeyCode == Enum.KeyCode.Space then
-		tryParkourVault()
-	elseif input.KeyCode == Enum.KeyCode.C or input.KeyCode == Enum.KeyCode.LeftControl then
-		trySlide()
+local restartArmed = 0
+restartButton.Activated:Connect(function()
+	if os.clock() - restartArmed < 3 then
+		actionEvent:FireServer("restart")
+		restartArmed = 0
+		restartButton.Text = "Заново"
+	else
+		restartArmed = os.clock()
+		restartButton.Text = "Точно?"
+		task.delay(3, function()
+			restartButton.Text = "Заново"
+		end)
 	end
 end)
 
--- Реалистичная физика корпуса и камера (покачивание при шаге/беге + наклон при поворотах)
-local rootJoint = char:FindFirstChild("LowerTorso") and char.LowerTorso:FindFirstChild("Root") or hrp:FindFirstChild("RootJoint")
-local origC0 = rootJoint and rootJoint.C0
-local bobTimer = 0
-local currentRoll = 0
+---------------------------------------------------------------------
+-- БЕГ (Shift или кнопка)
+---------------------------------------------------------------------
+local sprintToggle = false
+local function updateSpeed()
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		local fast = sprintToggle or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
+		humanoid.WalkSpeed = fast and 23 or 16
+	end
+end
+sprintButton.Activated:Connect(function()
+	sprintToggle = not sprintToggle
+	sprintButton.Text = sprintToggle and "Бег: вкл" or "Бег: выкл"
+end)
 
+---------------------------------------------------------------------
+-- СОСТОЯНИЕ
+---------------------------------------------------------------------
+stateEvent.OnClientEvent:Connect(function(newState)
+	state = newState
+	stateReceived = os.clock()
+	refreshShop()
+end)
+actionEvent:FireServer("ready")
+
+local function findWorld()
+	for _, child in ipairs(Workspace:GetChildren()) do
+		if child:GetAttribute("LF_World") == true then
+			return child
+		end
+	end
+	return nil
+end
+
+---------------------------------------------------------------------
+-- ДВИЖУЩИЕСЯ ПЛАТФОРМЫ И МОСТЫ
+-- Считаются по общему серверному времени: у всех одинаково и без рывков
+---------------------------------------------------------------------
+local function moverCFrame(p, t)
+	local base = p:GetAttribute("Base")
+	local amp = p:GetAttribute("Amp")
+	local wave = t * p:GetAttribute("Speed") + p:GetAttribute("Phase")
+	if p:GetAttribute("Kind") == "slide" then
+		return base + Vector3.new(math.sin(wave) * amp, 0, 0)
+	end
+	return base + Vector3.new(math.sin(wave) * amp, math.sin(wave * 2) * 0.2, 0)
+end
+
+RunService.PreSimulation:Connect(function()
+	local t = Workspace:GetServerTimeNow()
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+	local ground = nil
+	if root and humanoid and humanoid.FloorMaterial ~= Enum.Material.Air then
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { character }
+		local hit = Workspace:Raycast(root.Position, Vector3.new(0, -5.5, 0), params)
+		ground = hit and hit.Instance
+	end
+
+	for _, p in ipairs(CollectionService:GetTagged("LF_Mover")) do
+		if p:GetAttribute("Base") then
+			local old = p.CFrame
+			local new = moverCFrame(p, t)
+			p.CFrame = new
+			if p == ground then
+				local delta = new.Position - old.Position
+				-- защита от скачка на первом кадре
+				if delta.Magnitude < 3 then
+					root.CFrame = root.CFrame + delta
+				end
+			end
+		end
+	end
+end)
+
+---------------------------------------------------------------------
+-- ПИТОМЦЫ
+---------------------------------------------------------------------
+local pets = {}
+
+local function petPart(model, size, offset, color, material, ball)
+	local p = make("Part", {
+		Anchored = true, CanCollide = false, CanTouch = false, CanQuery = false,
+		Size = size, Color = color, Material = material or Enum.Material.SmoothPlastic,
+		CFrame = offset,
+	}, model)
+	if ball then
+		make("SpecialMesh", { MeshType = Enum.MeshType.Sphere }, p)
+	end
+	return p
+end
+
+local function buildPet(kind)
+	local model = Instance.new("Model")
+	model.Name = "LF_PetModel"
+	local black = Color3.fromRGB(30, 26, 24)
+	local white = Color3.fromRGB(245, 240, 225)
+	local body
+	if kind == "pet_fox" then
+		local orange = Color3.fromRGB(226, 122, 44)
+		body = petPart(model, Vector3.new(1.2, 1, 1.8), CFrame.new(), orange, nil, true)
+		petPart(model, Vector3.new(1.1, 1, 1), CFrame.new(0, 0.6, -0.9), orange, nil, true)
+		petPart(model, Vector3.new(0.5, 0.4, 0.5), CFrame.new(0, 0.45, -1.4), white, nil, true)
+		petPart(model, Vector3.new(0.3, 0.6, 0.2), CFrame.new(-0.3, 1.25, -0.9), orange)
+		petPart(model, Vector3.new(0.3, 0.6, 0.2), CFrame.new(0.3, 1.25, -0.9), orange)
+		petPart(model, Vector3.new(0.6, 0.6, 1.4), CFrame.new(0, 0.4, 1.4) * CFrame.Angles(-0.5, 0, 0), orange, nil, true)
+		petPart(model, Vector3.new(0.4, 0.4, 0.5), CFrame.new(0, 0.8, 2), white, nil, true)
+	elseif kind == "pet_owl" then
+		local brown = Color3.fromRGB(128, 92, 62)
+		body = petPart(model, Vector3.new(1.4, 1.7, 1.2), CFrame.new(), brown, nil, true)
+		petPart(model, Vector3.new(0.9, 1, 0.4), CFrame.new(0, -0.2, -0.5), white, nil, true)
+		petPart(model, Vector3.new(0.45, 0.45, 0.2), CFrame.new(-0.28, 0.4, -0.58), Color3.fromRGB(255, 200, 50), nil, true)
+		petPart(model, Vector3.new(0.45, 0.45, 0.2), CFrame.new(0.28, 0.4, -0.58), Color3.fromRGB(255, 200, 50), nil, true)
+		petPart(model, Vector3.new(0.2, 0.2, 0.1), CFrame.new(-0.28, 0.4, -0.7), black, nil, true)
+		petPart(model, Vector3.new(0.2, 0.2, 0.1), CFrame.new(0.28, 0.4, -0.7), black, nil, true)
+		petPart(model, Vector3.new(0.3, 1.1, 0.9), CFrame.new(-0.8, -0.1, 0) * CFrame.Angles(0, 0, -0.35), brown, nil, true)
+		petPart(model, Vector3.new(0.3, 1.1, 0.9), CFrame.new(0.8, -0.1, 0) * CFrame.Angles(0, 0, 0.35), brown, nil, true)
+	else
+		local glow = Color3.fromRGB(130, 255, 190)
+		body = petPart(model, Vector3.new(1.1, 1.1, 1.1), CFrame.new(), glow, Enum.Material.Neon, true)
+		petPart(model, Vector3.new(0.18, 0.3, 0.1), CFrame.new(-0.22, 0.1, -0.55), black, nil, true)
+		petPart(model, Vector3.new(0.18, 0.3, 0.1), CFrame.new(0.22, 0.1, -0.55), black, nil, true)
+		petPart(model, Vector3.new(0.7, 0.2, 0.4), CFrame.new(0.25, 0.85, 0) * CFrame.Angles(0, 0, 0.5),
+			Color3.fromRGB(80, 180, 70), nil, true)
+		make("PointLight", { Color = glow, Range = 10 }, body)
+	end
+	model.PrimaryPart = body
+	return model
+end
+
+local function updatePets(dt)
+	for _, other in ipairs(Players:GetPlayers()) do
+		local kind = other:GetAttribute("LF_Pet") or ""
+		local root = other.Character and other.Character:FindFirstChild("HumanoidRootPart")
+		local pet = pets[other]
+		if pet and (pet.kind ~= kind or not root) then
+			pet.model:Destroy()
+			pets[other] = nil
+			pet = nil
+		end
+		if kind ~= "" and root then
+			if not pet then
+				pet = { kind = kind, model = buildPet(kind), cf = root.CFrame }
+				pet.model.Parent = Workspace
+				pets[other] = pet
+			end
+			local bob = math.sin(os.clock() * 3) * 0.3
+			local goal = root.CFrame * CFrame.new(3, 0.6 + bob, 2.5)
+			if (goal.Position - pet.cf.Position).Magnitude > 30 then
+				pet.cf = goal
+			end
+			pet.cf = pet.cf:Lerp(goal, 1 - math.exp(-6 * dt))
+			pet.model:PivotTo(pet.cf)
+		end
+	end
+end
+
+Players.PlayerRemoving:Connect(function(other)
+	if pets[other] then
+		pets[other].model:Destroy()
+		pets[other] = nil
+	end
+end)
+
+---------------------------------------------------------------------
+-- ПОГОДА
+---------------------------------------------------------------------
+local rainPart = make("Part", {
+	Name = "LF_Rain", Anchored = true, CanCollide = false, CanTouch = false, CanQuery = false,
+	Transparency = 1, Size = Vector3.new(90, 1, 90),
+}, Workspace.CurrentCamera)
+
+local rain = make("ParticleEmitter", {
+	Enabled = false,
+	EmissionDirection = Enum.NormalId.Bottom,
+	Orientation = Enum.ParticleOrientation.FacingCameraWorldUp,
+	Color = ColorSequence.new(Color3.fromRGB(190, 215, 240)),
+	Size = NumberSequence.new(0.25),
+	Squash = NumberSequence.new(3),
+	Transparency = NumberSequence.new(0.35),
+	Lifetime = NumberRange.new(0.8, 1),
+	Speed = NumberRange.new(65, 80),
+	Rate = 700,
+}, rainPart)
+
+local flash = make("ColorCorrectionEffect", { Name = "LF_Flash" }, Lighting)
+local lastWeather = "clear"
+local nextLightning = 0
+
+local function setWeather(weather)
+	rain.Enabled = weather == "rain" or weather == "storm"
+	rain.Rate = weather == "storm" and 1400 or 700
+	local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
+	local goalDensity, goalBrightness = 0.32, 2.6
+	if weather == "rain" then
+		goalDensity, goalBrightness = 0.4, 1.9
+	elseif weather == "storm" then
+		goalDensity, goalBrightness = 0.46, 1.5
+	end
+	if atmosphere then
+		TweenService:Create(atmosphere, TweenInfo.new(4), { Density = goalDensity }):Play()
+	end
+	TweenService:Create(Lighting, TweenInfo.new(4), { Brightness = goalBrightness }):Play()
+end
+
+---------------------------------------------------------------------
+-- КАДР: монеты, сундуки, HUD, погода
+---------------------------------------------------------------------
 RunService.RenderStepped:Connect(function(dt)
-	local shiftHeld = UIS:IsKeyDown(Enum.KeyCode.LeftShift) or UIS:IsKeyDown(Enum.KeyCode.RightShift)
-	local moving = hum.MoveDirection.Magnitude > 0.05
-	local isRunning = shiftHeld and moving and stamina > 0 and not exhausted and not sliding
+	updateSpeed()
+	updatePets(dt)
 
-	if not sliding then
-		if isRunning then
-			hum.WalkSpeed = 28
-			stamina = math.max(0, stamina - dt)
-			if stamina <= 0.02 then
-				stamina = 0
-				exhausted = true
+	local camera = Workspace.CurrentCamera
+	if rainPart.Parent ~= camera then
+		rainPart.Parent = camera
+	end
+	rainPart.CFrame = CFrame.new(camera.CFrame.Position + Vector3.new(0, 30, 0))
+
+	local world = findWorld()
+	local weather = world and world:GetAttribute("Weather") or "clear"
+	if weather ~= lastWeather then
+		lastWeather = weather
+		setWeather(weather)
+	end
+	if weather == "storm" and os.clock() > nextLightning then
+		nextLightning = os.clock() + math.random(4, 9)
+		flash.Brightness = 0.6
+		TweenService:Create(flash, TweenInfo.new(0.5), { Brightness = 0 }):Play()
+	end
+
+	if not state then
+		return
+	end
+
+	local spin = CFrame.Angles(0, os.clock() * 2.5, 0)
+	for _, tag in ipairs({ "LF_Coin", "LF_Crystal" }) do
+		for _, item in ipairs(CollectionService:GetTagged(tag)) do
+			local taken = state.collected[item:GetAttribute("Id")] == true
+			item.LocalTransparencyModifier = taken and 1 or 0
+			local light = item:FindFirstChildOfClass("PointLight")
+			if light then
+				light.Enabled = not taken
 			end
-			cam.FieldOfView = cam.FieldOfView + (82 - cam.FieldOfView) * math.min(1, dt * 8)
-		else
-			hum.WalkSpeed = 16
-			stamina = math.min(MAX_STAMINA, stamina + dt * 2.5)
-			if exhausted and stamina >= MAX_STAMINA * 0.35 then
-				exhausted = false
+			if not taken and (item.Position - camera.CFrame.Position).Magnitude < 200 then
+				item.CFrame = CFrame.new(item.Position) * spin
 			end
-			cam.FieldOfView = cam.FieldOfView + (70 - cam.FieldOfView) * math.min(1, dt * 8)
 		end
 	end
 
-	-- Наклон корпуса
-	if rootJoint and origC0 then
-		local targetAngle = sliding and math.rad(55) or (isRunning and math.rad(-15) or (moving and math.rad(-4) or 0))
-		rootJoint.C0 = rootJoint.C0:Lerp(origC0 * CFrame.Angles(targetAngle, 0, 0), math.min(1, dt * 12))
+	for _, body in ipairs(CollectionService:GetTagged("LF_Chest")) do
+		local lid = body.Parent and body.Parent:FindFirstChild("Lid")
+		if lid then
+			local closed = lid:GetAttribute("Closed")
+			local opened = state.chests[body:GetAttribute("Id")] == true
+			local goal = closed
+			if opened then
+				-- петля на задней стороне сундука
+				goal = closed * CFrame.new(0, -0.45, 1.35) * CFrame.Angles(math.rad(105), 0, 0) * CFrame.new(0, 0.45, -1.35)
+			end
+			lid.CFrame = lid.CFrame:Lerp(goal, math.min(dt * 6, 1))
+			local prompt = body:FindFirstChild("OpenPrompt")
+			if prompt then
+				prompt.Enabled = not opened
+			end
+		end
 	end
 
-	-- Живое покачивание камеры как в Blackout Revival
-	if moving and hum.FloorMaterial ~= Enum.Material.Air then
-		local freq = isRunning and 14 or 8
-		local amp = isRunning and 0.45 or 0.18
-		bobTimer = bobTimer + dt * freq
-		local bobY = math.sin(bobTimer) * amp
-		local bobX = math.cos(bobTimer * 0.5) * (amp * 0.6)
-		hum.CameraOffset = hum.CameraOffset:Lerp(Vector3.new(bobX, bobY, 0), math.min(1, dt * 12))
+	local elapsed = state.elapsed
+	if not state.finished then
+		elapsed = elapsed + (os.clock() - stateReceived)
+	end
+	lines[1].Text = "Монеты: " .. state.coins .. "    Кристаллы: " .. state.crystals
+	lines[2].Text = "Чекпоинт: " .. state.checkpoint .. " / " .. state.maxCheckpoint
+	lines[3].Text = string.format("Время: %d:%02d%s", math.floor(elapsed / 60), math.floor(elapsed % 60),
+		state.finished and "  ФИНИШ" or "")
+	if state.best > 0 then
+		lines[4].Text = string.format("Рекорд: %d:%02d", math.floor(state.best / 60), math.floor(state.best % 60))
 	else
-		hum.CameraOffset = hum.CameraOffset:Lerp(Vector3.new(0, 0, 0), math.min(1, dt * 8))
+		lines[4].Text = "Рекорд: пока нет"
+	end
+	local progress = state.finished and 1 or state.checkpoint / (state.maxCheckpoint + 1)
+	progressFill.Size = UDim2.fromScale(progress, 1)
+end)
+--[[
+	LOST FOREST: собственные процедурные анимации (R15)
+	Тип: LocalScript
+	Куда: StarterPlayer > StarterPlayerScripts
+	Имя: LF_ClientAnimations
+
+	Позы суставов рассчитываются кодом (Transform в PreSimulation),
+	поэтому Animation ID не нужны. Работает и с Motor6D, и с
+	AnimationConstraint (новые аватары).
+
+	Хотите анимации из Animation Editor: опубликуйте их в своём
+	аккаунте или группе и впишите числа ниже. Где стоит 0,
+	работает процедурная поза.
+]]
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local ANIMATION_IDS = {
+	idle = 0, walk = 0, run = 0, jump = 0, fall = 0,
+	land = 0, swim = 0, climb = 0, push = 0, open = 0,
+}
+
+-- Только суставы тела R15: остальные (инструменты, лицо) не трогаем
+local BODY_JOINTS = {}
+for _, name in ipairs({ "Root", "Waist", "Neck",
+	"LeftShoulder", "RightShoulder", "LeftElbow", "RightElbow", "LeftWrist", "RightWrist",
+	"LeftHip", "RightHip", "LeftKnee", "RightKnee", "LeftAnkle", "RightAnkle" }) do
+	BODY_JOINTS[name] = true
+end
+
+local localPlayer = Players.LocalPlayer
+local rigs = {}
+
+local function newRig(character)
+	local joints, count = {}, 0
+	for _, d in ipairs(character:GetDescendants()) do
+		if (d:IsA("Motor6D") or d:IsA("AnimationConstraint")) and BODY_JOINTS[d.Name] then
+			joints[d.Name] = d
+			count = count + 1
+		end
+	end
+	return {
+		joints = joints, count = count, pose = {}, phase = 0,
+		airTime = 0, landTimer = 0, tracks = {}, playing = nil, refresh = os.clock() + 2,
+	}
+end
+
+local function cast(character, origin, direction, water)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character }
+	params.IgnoreWater = not water
+	params.RespectCanCollide = not water
+	return Workspace:Raycast(origin, direction, params)
+end
+
+local function detectState(character, humanoid, root, rig, dt)
+	local velocity = root.AssemblyLinearVelocity
+	local speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
+
+	local interact = character:GetAttribute("LF_Interact")
+	if interact and Workspace:GetServerTimeNow() - interact < 0.9 then
+		return "open", speed
 	end
 
-	-- Легкий наклон камеры при поворотах
-	local moveSide = hrp.CFrame:VectorToObjectSpace(hum.MoveDirection).X
-	local targetRoll = -moveSide * math.rad(isRunning and 3.5 or 1.5)
-	currentRoll = currentRoll + (targetRoll - currentRoll) * math.min(1, dt * 10)
-	cam.CFrame = cam.CFrame * CFrame.Angles(0, 0, currentRoll)
+	local above = cast(character, root.Position + Vector3.new(0, 6, 0), Vector3.new(0, -6.5, 0), true)
+	if above and above.Material == Enum.Material.Water then
+		rig.airTime = 0
+		return "swim", velocity.Magnitude
+	end
 
-	bar.Size = UDim2.new(math.clamp(stamina / MAX_STAMINA, 0, 1), 0, 1, 0)
-	bar.BackgroundColor3 = exhausted and Color3.fromRGB(237, 27, 118) or Color3.fromRGB(36, 159, 156)
+	local ahead = cast(character, root.Position, root.CFrame.LookVector * 2.2, false)
+	if ahead and ahead.Instance:IsA("TrussPart") and math.abs(velocity.Y) > 1 then
+		rig.airTime = 0
+		return "climb", math.abs(velocity.Y)
+	end
+
+	local below = cast(character, root.Position, Vector3.new(0, -(humanoid.HipHeight + 2), 0), false)
+	if not below then
+		rig.airTime = rig.airTime + dt
+		if velocity.Y > 2 then
+			return "jump", speed
+		end
+		if velocity.Y < -6 then
+			return "fall", speed
+		end
+	else
+		if rig.airTime > 0.3 then
+			rig.landTimer = 0.25
+		end
+		rig.airTime = 0
+	end
+
+	if rig.landTimer > 0 then
+		rig.landTimer = rig.landTimer - dt
+		return "land", speed
+	end
+
+	local pushing = ahead and ahead.Instance.CanCollide and speed < 4
+	if pushing and character == localPlayer.Character and humanoid.MoveDirection.Magnitude > 0.5 then
+		return "push", speed
+	end
+
+	if speed > 19 then
+		return "run", speed
+	end
+	if speed > 1 then
+		return "walk", speed
+	end
+	return "idle", speed
+end
+
+local function rot(x, y, z)
+	return CFrame.Angles(x or 0, y or 0, z or 0)
+end
+
+-- Возвращает позу: имя сустава -> CFrame
+local function buildPose(name, rig, speed, dt)
+	local t = os.clock()
+	local p = {}
+
+	if name == "walk" or name == "run" then
+		local running = name == "run"
+		rig.phase = rig.phase + dt * speed * (running and 0.5 or 0.62)
+		local s, c = math.sin(rig.phase), math.cos(rig.phase)
+		local leg = running and 1.0 or 0.6
+		local arm = running and 1.1 or 0.5
+		local elbow = running and 1.4 or 0.3
+		p.Root = CFrame.new(0, math.abs(c) * (running and 0.22 or 0.1) - 0.05, 0) * rot(running and -0.24 or -0.06, s * 0.08, 0)
+		p.Waist = rot(0, -s * 0.14, 0)
+		p.Neck = rot(running and 0.12 or 0.03, s * 0.06, 0)
+		p.LeftHip = rot(s * leg)
+		p.RightHip = rot(-s * leg)
+		p.LeftKnee = rot(-math.max(0, c) * leg * 1.3 - 0.05)
+		p.RightKnee = rot(-math.max(0, -c) * leg * 1.3 - 0.05)
+		p.LeftAnkle = rot(-s * 0.2)
+		p.RightAnkle = rot(s * 0.2)
+		p.LeftShoulder = rot(-s * arm, 0, -0.08)
+		p.RightShoulder = rot(s * arm, 0, 0.08)
+		p.LeftElbow = rot(elbow + math.max(0, -s) * 0.3)
+		p.RightElbow = rot(elbow + math.max(0, s) * 0.3)
+	elseif name == "jump" then
+		p.Root = rot(-0.12)
+		p.Neck = rot(0.18)
+		p.LeftHip = rot(1.05)
+		p.LeftKnee = rot(-1.4)
+		p.RightHip = rot(-0.2)
+		p.RightKnee = rot(-0.5)
+		p.LeftShoulder = rot(-0.5, 0, -0.35)
+		p.RightShoulder = rot(2.5, 0, 0.2)
+		p.LeftElbow = rot(0.7)
+		p.RightElbow = rot(0.4)
+	elseif name == "fall" then
+		local w = math.sin(t * 11)
+		p.Root = rot(0.08)
+		p.Neck = rot(-0.3)
+		p.LeftShoulder = rot(0.4 + w * 0.35, 0, -1.6)
+		p.RightShoulder = rot(0.4 - w * 0.35, 0, 1.6)
+		p.LeftElbow = rot(0.5)
+		p.RightElbow = rot(0.5)
+		p.LeftHip = rot(0.4 + w * 0.2, 0, -0.12)
+		p.RightHip = rot(0.2 - w * 0.2, 0, 0.12)
+		p.LeftKnee = rot(-0.7)
+		p.RightKnee = rot(-0.6)
+	elseif name == "land" then
+		p.Root = CFrame.new(0, -0.65, 0) * rot(-0.3)
+		p.Neck = rot(0.2)
+		p.LeftHip = rot(1.15, 0, -0.1)
+		p.RightHip = rot(1.15, 0, 0.1)
+		p.LeftKnee = rot(-1.7)
+		p.RightKnee = rot(-1.7)
+		p.LeftAnkle = rot(0.55)
+		p.RightAnkle = rot(0.55)
+		p.LeftShoulder = rot(0.7, 0, -0.55)
+		p.RightShoulder = rot(0.7, 0, 0.55)
+		p.LeftElbow = rot(0.5)
+		p.RightElbow = rot(0.5)
+	elseif name == "swim" then
+		local moving = speed > 2
+		rig.phase = rig.phase + dt * (moving and 5.5 or 2.5)
+		local s = math.sin(rig.phase)
+		p.Root = rot(moving and -1.15 or -0.2)
+		p.Neck = rot(moving and 0.9 or 0.1)
+		-- гребки «кроль» при движении, удержание на воде на месте
+		if moving then
+			p.LeftShoulder = rot(rig.phase % (math.pi * 2), 0, -0.25)
+			p.RightShoulder = rot((rig.phase + math.pi) % (math.pi * 2), 0, 0.25)
+			p.LeftElbow = rot(0.4)
+			p.RightElbow = rot(0.4)
+		else
+			p.LeftShoulder = rot(0.8 + s * 0.3, 0, -0.9 - s * 0.3)
+			p.RightShoulder = rot(0.8 + s * 0.3, 0, 0.9 + s * 0.3)
+			p.LeftElbow = rot(0.7)
+			p.RightElbow = rot(0.7)
+		end
+		local kick = math.sin(rig.phase * 2)
+		p.LeftHip = rot(kick * 0.45)
+		p.RightHip = rot(-kick * 0.45)
+		p.LeftKnee = rot(-0.35)
+		p.RightKnee = rot(-0.35)
+	elseif name == "climb" then
+		rig.phase = rig.phase + dt * 7
+		local s = math.sin(rig.phase)
+		p.Neck = rot(0.3)
+		p.LeftShoulder = rot(2.3 + s * 0.5)
+		p.RightShoulder = rot(2.3 - s * 0.5)
+		p.LeftElbow = rot(0.6 - s * 0.4)
+		p.RightElbow = rot(0.6 + s * 0.4)
+		p.LeftHip = rot(0.7 - s * 0.55)
+		p.RightHip = rot(0.7 + s * 0.55)
+		p.LeftKnee = rot(-1 + s * 0.4)
+		p.RightKnee = rot(-1 - s * 0.4)
+	elseif name == "push" then
+		p.Root = rot(-0.28)
+		p.Neck = rot(0.22)
+		p.LeftShoulder = rot(1.45, 0, -0.1)
+		p.RightShoulder = rot(1.45, 0, 0.1)
+		p.LeftElbow = rot(0.25)
+		p.RightElbow = rot(0.25)
+		p.LeftHip = rot(0.35)
+		p.RightHip = rot(-0.4)
+		p.LeftKnee = rot(-0.5)
+	elseif name == "open" then
+		p.Root = CFrame.new(0, -0.5, 0) * rot(-0.35)
+		p.Neck = rot(-0.1)
+		p.LeftHip = rot(1.0)
+		p.RightHip = rot(0.3)
+		p.LeftKnee = rot(-1.3)
+		p.RightKnee = rot(-1.1)
+		local reach = 1.1 + math.sin(t * 9) * 0.2
+		p.LeftShoulder = rot(reach, 0, 0.1)
+		p.RightShoulder = rot(reach, 0, -0.1)
+		p.LeftElbow = rot(0.3)
+		p.RightElbow = rot(0.3)
+	else
+		local b = math.sin(t * 1.8)
+		p.Waist = rot(b * 0.02)
+		p.Neck = rot(-b * 0.015, math.sin(t * 0.45) * 0.22, 0)
+		p.LeftShoulder = rot(b * 0.03, 0, -0.07 - b * 0.02)
+		p.RightShoulder = rot(b * 0.03, 0, 0.07 + b * 0.02)
+		p.LeftElbow = rot(0.12)
+		p.RightElbow = rot(0.12)
+	end
+	return p
+end
+
+-- Переключает пользовательские анимации (только для своего персонажа)
+local function updateTracks(character, humanoid, rig, name)
+	if character ~= localPlayer.Character then
+		return
+	end
+	local id = ANIMATION_IDS[name]
+	local wanted = id ~= 0 and name or nil
+	if rig.playing == wanted then
+		return
+	end
+	if rig.playing then
+		rig.tracks[rig.playing]:Stop(0.15)
+	end
+	rig.playing = wanted
+	if wanted then
+		if not rig.tracks[wanted] then
+			local animator = humanoid:FindFirstChildOfClass("Animator")
+			if not animator then
+				rig.playing = nil
+				return
+			end
+			local animation = Instance.new("Animation")
+			animation.AnimationId = "rbxassetid://" .. id
+			local track = animator:LoadAnimation(animation)
+			track.Priority = Enum.AnimationPriority.Action
+			rig.tracks[wanted] = track
+		end
+		rig.tracks[wanted]:Play(0.15)
+	end
+end
+
+local identity = CFrame.new()
+
+RunService.PreSimulation:Connect(function(dt)
+	local camera = Workspace.CurrentCamera
+	for _, player in ipairs(Players:GetPlayers()) do
+		local character = player.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		local active = humanoid and root and humanoid.Health > 0
+			and humanoid.RigType == Enum.HumanoidRigType.R15
+			and (player == localPlayer or (root.Position - camera.CFrame.Position).Magnitude < 150)
+		if active then
+			local rig = rigs[character]
+			-- суставы могут подгрузиться позже персонажа
+			if not rig or (rig.count < 15 and os.clock() > rig.refresh) then
+				rig = newRig(character)
+				rigs[character] = rig
+			end
+			local name, speed = detectState(character, humanoid, root, rig, dt)
+			updateTracks(character, humanoid, rig, name)
+			if ANIMATION_IDS[name] == 0 then
+				local pose = buildPose(name, rig, speed, dt)
+				local alpha = 1 - math.exp(-(name == "land" and 30 or 16) * dt)
+				for jointName, joint in pairs(rig.joints) do
+					local goal = pose[jointName] or identity
+					local current = rig.pose[jointName] or identity
+					current = current:Lerp(goal, alpha)
+					rig.pose[jointName] = current
+					joint.Transform = current
+				end
+			end
+		end
+	end
+	for character in pairs(rigs) do
+		if not character.Parent then
+			rigs[character] = nil
+		end
+	end
 end)
