@@ -1,347 +1,349 @@
-  22:56:13.769  DataModel Loading https://assetdelivery.roblox.com/v1/asset/?id=95206881&version=72  -  Studio
-  22:56:32.913  [Roblox][sabuiltin_StartPage.rbxm.StartPage.Src.Network.DiscoverSequestration] DiscoverSequestration experienced an error for universe 7576849260: HttpResponse = {
-	parseJsonErrorMessage = "ResponseBody was not parsed to JSON because failed request returned unexpected type.",
-	requestErrorMessage = "Http request to https://apis.roblox.com/content-safety/v1/places/138771296266831/safety-status rejected because pcall returned false with message: table: 0x8c1e42fb70515771",
-	requestOptions = {
-		Method = "GET",
-		Url = "https://apis.roblox.com/content-safety/v1/places/138771296266831/safety-status"
-	},
-	responseBody = {
-		ErrorMessage = "HttpError: Timedout",
-		HttpError = Enum.HttpError.TimedOut
-	},
-	responseCode = -1,
-	responseTimeMs = 21158.53452682495
-}  -  Standalone
-  22:57:45.150  > local ws = workspace
+local ws = workspace
 local Lighting = game:GetService("Lighting")
 local StarterGui = game:GetService("StarterGui")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-if ws:FindFirstChild("Baseplate") then
-	ws.Baseplate:Destroy()
+if ws:FindFirstChild("Baseplate") then ws.Baseplate:Destroy() end
+for _, name in ipairs({"SquidAllStages", "SquidMasterProject", "SquidDarkTheme", "TensionDrone"}) do
+	if ws:FindFirstChild(name) then ws[name]:Destroy() end
 end
-
-for _, obj in ipairs(ws:GetChildren()) do
-	if obj:IsA("Folder") or obj:IsA("Sound") or obj:IsA("Model") then
-		if obj.Name ~= "Camera" and obj.Name ~= "Terrain" then
-			obj:Destroy()
-		end
-	end
-end
-
 for _, ui in ipairs(StarterGui:GetChildren()) do
-	ui:Destroy()
+	if ui:IsA("ScreenGui") then ui:Destroy() end
 end
 
 local terrain = ws:FindFirstChildOfClass("Terrain")
-if terrain then
-	terrain:Clear()
-	terrain.Decoration = false
-end
+if terrain then terrain:Clear() terrain.Decoration = false end
 
--- 1. МРАЧНЫЙ ДРАМАТИЧНЫЙ САУНДТРЕК И ГУЛ ЗАЛА
-local bgm = Instance.new("Sound")
-bgm.Name = "SquidDarkTheme"
-bgm.SoundId = "rbxassetid://1846458016"
-bgm.Volume = 0.5
-bgm.Looped = true
-bgm.Playing = true
-bgm.Parent = ws
+-- 1. КИНЕМАТОГРАФИЧНЫЙ ЗВУК И ОСВЕЩЕНИЕ КАК В BLACKOUT REVIVAL (FUTURE + VOLUMETRIC FOG)
+local bgm = Instance.new("Sound", ws)
+bgm.Name = "SquidDarkTheme" bgm.SoundId = "rbxassetid://1846458016"
+bgm.Volume = 0.45 bgm.Looped = true bgm.Playing = true
 
-local drone = Instance.new("Sound")
-drone.Name = "TensionDrone"
-drone.SoundId = "rbxassetid://9112854440"
-drone.Volume = 0.25
-drone.Looped = true
-drone.Playing = true
-drone.Parent = ws
+local drone = Instance.new("Sound", ws)
+drone.Name = "TensionDrone" drone.SoundId = "rbxassetid://9112854440"
+drone.Volume = 0.25 drone.Looped = true drone.Playing = true
 
--- 2. КИНЕМАТОГРАФИЧНОЕ ОСВЕЩЕНИЕ FUTURE + МАКСИМАЛЬНЫЕ ТЕНИ + ОТРАЖЕНИЯ
-pcall(function()
-	Lighting.Technology = Enum.Technology.Future
-end)
-Lighting.ClockTime = 0
+pcall(function() Lighting.Technology = Enum.Technology.Future end)
+Lighting.ClockTime = 16.8
 Lighting.Brightness = 2.0
-Lighting.Ambient = Color3.fromRGB(48, 44, 58)
-Lighting.OutdoorAmbient = Color3.fromRGB(40, 36, 52)
+Lighting.Ambient = Color3.fromRGB(52, 48, 66)
+Lighting.OutdoorAmbient = Color3.fromRGB(68, 62, 84)
 Lighting.EnvironmentDiffuseScale = 1
 Lighting.EnvironmentSpecularScale = 1
 Lighting.GlobalShadows = true
-Lighting.ShadowSoftness = 0.15
+Lighting.ShadowSoftness = 0.12
 
-for _, effect in ipairs(Lighting:GetChildren()) do
-	if effect:IsA("PostEffect") or effect:IsA("Atmosphere") or effect:IsA("Sky") then
-		effect:Destroy()
-	end
+for _, e in ipairs(Lighting:GetChildren()) do
+	if e:IsA("PostEffect") or e:IsA("Atmosphere") or e:IsA("Sky") then e:Destroy() end
 end
 
-local atmosphere = Instance.new("Atmosphere")
-atmosphere.Density = 0.28
-atmosphere.Offset = 0.12
-atmosphere.Color = Color3.fromRGB(68, 56, 82)
-atmosphere.Decay = Color3.fromRGB(35, 28, 46)
-atmosphere.Haze = 1.4
-atmosphere.Parent = Lighting
+local atm = Instance.new("Atmosphere", Lighting)
+atm.Density = 0.28 atm.Offset = 0.14 atm.Color = Color3.fromRGB(145, 160, 185) atm.Decay = Color3.fromRGB(70, 60, 88) atm.Haze = 1.35
 
-local colorCorrection = Instance.new("ColorCorrectionEffect")
-colorCorrection.Contrast = 0.22
-colorCorrection.Saturation = 0.16
-colorCorrection.Parent = Lighting
+local cc = Instance.new("ColorCorrectionEffect", Lighting)
+cc.Contrast = 0.22 cc.Saturation = 0.14 cc.TintColor = Color3.fromRGB(248, 246, 255)
 
-local bloom = Instance.new("BloomEffect")
-bloom.Intensity = 0.42
-bloom.Threshold = 1.15
-bloom.Parent = Lighting
+local bloom = Instance.new("BloomEffect", Lighting)
+bloom.Intensity = 0.38 bloom.Threshold = 1.15
 
-local depthOfField = Instance.new("DepthOfFieldEffect")
-depthOfField.FarIntensity = 0.18
-depthOfField.FocusDistance = 60
-depthOfField.InFocusRadius = 90
-depthOfField.NearIntensity = 0
-depthOfField.Parent = Lighting
+local dof = Instance.new("DepthOfFieldEffect", Lighting)
+dof.FarIntensity = 0.16 dof.FocusDistance = 55 dof.InFocusRadius = 95 dof.NearIntensity = 0
 
--- 3. СТРУКТУРА ПАПОК И ПАЛИТРА
-local root = Instance.new("Folder")
-root.Name = "SquidMasterProject"
-root.Parent = ws
+local sunRays = Instance.new("SunRaysEffect", Lighting)
+sunRays.Intensity = 0.12 sunRays.Spread = 0.6
 
-local dormFolder = Instance.new("Folder")
-dormFolder.Name = "Dormitory"
-dormFolder.Parent = root
+-- 2. ПАПКИ МИРА И REMOTE EVENTS
+local function getOrCreateRemote(name)
+	local r = ReplicatedStorage:FindFirstChild(name)
+	if not r then
+		r = Instance.new("RemoteEvent")
+		r.Name = name
+		r.Parent = ReplicatedStorage
+	end
+	return r
+end
 
-local arenaFolder = Instance.new("Folder")
-arenaFolder.Name = "GlassArena"
-arenaFolder.Parent = root
+getOrCreateRemote("SquidChatEvent")
+getOrCreateRemote("GameControlEvent")
+getOrCreateRemote("TimerUpdateEvent")
+getOrCreateRemote("RestoreStaminaEvent")
 
-local glassFolder = Instance.new("Folder")
-glassFolder.Name = "GlassBridge"
-glassFolder.Parent = arenaFolder
-
-local guardsFolder = Instance.new("Folder")
-guardsFolder.Name = "Guards"
-guardsFolder.Parent = root
-
-local botsFolder = Instance.new("Folder")
-botsFolder.Name = "PlayerBots"
-botsFolder.Parent = root
+local root = Instance.new("Folder", ws) root.Name = "SquidAllStages"
+local dormFolder = Instance.new("Folder", root) dormFolder.Name = "Dormitory"
+local rlglFolder = Instance.new("Folder", root) rlglFolder.Name = "Stage1_RedLight"
+local turretsFolder = Instance.new("Folder", rlglFolder) turretsFolder.Name = "WallTurrets"
+local dalgonaFolder = Instance.new("Folder", root) dalgonaFolder.Name = "Stage2_Dalgona"
+local tugFolder = Instance.new("Folder", root) tugFolder.Name = "Stage3_TugOfWar"
+local bridgeFolder = Instance.new("Folder", root) bridgeFolder.Name = "Stage4_GlassBridge"
+local glassFolder = Instance.new("Folder", bridgeFolder) glassFolder.Name = "GlassPanes"
+local finalFolder = Instance.new("Folder", root) finalFolder.Name = "Stage5_FinalSquid"
+local guardsFolder = Instance.new("Folder", root) guardsFolder.Name = "Guards"
+local botsFolder = Instance.new("Folder", root) botsFolder.Name = "PlayerBots"
+local cpsFolder = Instance.new("Folder", root) cpsFolder.Name = "Checkpoints"
 
 local PINK = Color3.fromRGB(237, 27, 118)
 local TEAL = Color3.fromRGB(36, 159, 156)
 local DARK = Color3.fromRGB(22, 24, 32)
-local STEEL = Color3.fromRGB(65, 72, 85)
+local STEEL = Color3.fromRGB(70, 78, 92)
 local GOLD = Color3.fromRGB(255, 200, 45)
 local BULB = Color3.fromRGB(255, 228, 170)
 
-local function createPart(name, size, cf, color, mat, parent, trans, refl, collide, shadow)
+local function part(name, size, cf, color, mat, parent, trans, refl, collide, shadow)
 	local p = Instance.new("Part")
-	p.Name = name
-	p.Size = size
-	p.CFrame = cf
-	p.Color = color
+	p.Name = name p.Size = size p.CFrame = cf p.Color = color
 	p.Material = mat or Enum.Material.Concrete
-	p.Transparency = trans or 0
-	p.Reflectance = refl or 0
+	p.Transparency = trans or 0 p.Reflectance = refl or 0
 	p.Anchored = true
 	p.CanCollide = (collide == nil) and true or collide
 	p.CastShadow = (shadow == nil) and true or shadow
-	p.TopSurface = Enum.SurfaceType.Smooth
-	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.TopSurface = Enum.SurfaceType.Smooth p.BottomSurface = Enum.SurfaceType.Smooth
 	p.Parent = parent or root
 	return p
 end
 
--- 4. ДЕТАЛИЗИРОВАННОЕ ОБЩЕЖИТИЕ С РЕЛЬЕФНЫМИ ТЕКСТУРАМИ И ТЕНЯМИ
-local DORM_Z = 180
-createPart("DormFloor", Vector3.new(180, 4, 160), CFrame.new(0, 1, DORM_Z), Color3.fromRGB(145, 150, 160), Enum.Material.Marble, dormFolder, 0, 0.18)
-createPart("DormCeiling", Vector3.new(180, 4, 160), CFrame.new(0, 68, DORM_Z), Color3.fromRGB(28, 30, 38), Enum.Material.CorrodedMetal, dormFolder)
-createPart("DormWallL", Vector3.new(4, 68, 160), CFrame.new(-90, 34, DORM_Z), Color3.fromRGB(175, 180, 188), Enum.Material.Brick, dormFolder)
-createPart("DormWallR", Vector3.new(4, 68, 160), CFrame.new(90, 34, DORM_Z), Color3.fromRGB(175, 180, 188), Enum.Material.Brick, dormFolder)
-createPart("DormWallBack", Vector3.new(184, 68, 4), CFrame.new(0, 34, DORM_Z + 80), Color3.fromRGB(175, 180, 188), Enum.Material.Brick, dormFolder)
-createPart("DormFrontL", Vector3.new(66, 68, 4), CFrame.new(-57, 34, DORM_Z - 80), Color3.fromRGB(175, 180, 188), Enum.Material.Brick, dormFolder)
-createPart("DormFrontR", Vector3.new(66, 68, 4), CFrame.new(57, 34, DORM_Z - 80), Color3.fromRGB(175, 180, 188), Enum.Material.Brick, dormFolder)
-createPart("DormFrontTop", Vector3.new(52, 42, 4), CFrame.new(0, 47, DORM_Z - 80), Color3.fromRGB(175, 180, 188), Enum.Material.Brick, dormFolder)
-createPart("DormGateFrame", Vector3.new(52, 2.5, 5), CFrame.new(0, 26, DORM_Z - 80), PINK, Enum.Material.Neon, dormFolder)
-
-for _, cx in ipairs({-86, -32, 32, 86}) do
-	for _, cz in ipairs({DORM_Z - 76, DORM_Z - 20, DORM_Z + 35, DORM_Z + 76}) do
-		createPart("Pillar", Vector3.new(4, 66, 4), CFrame.new(cx, 34, cz), Color3.fromRGB(130, 135, 145), Enum.Material.Concrete, dormFolder)
-		createPart("PillarBase", Vector3.new(5.2, 2, 5.2), CFrame.new(cx, 4, cz), DARK, Enum.Material.Metal, dormFolder)
-	end
+local function buildGateWall(zPos, wallW, wallH, wallCol, mat, parent, doorW, doorH, neonCol)
+	local sideW = (wallW - doorW) / 2
+	part("WallLeft", Vector3.new(sideW, wallH, 4), CFrame.new(-(doorW/2 + sideW/2), wallH/2, zPos), wallCol, mat, parent)
+	part("WallRight", Vector3.new(sideW, wallH, 4), CFrame.new((doorW/2 + sideW/2), wallH/2, zPos), wallCol, mat, parent)
+	part("WallTop", Vector3.new(doorW, wallH - doorH, 4), CFrame.new(0, doorH + (wallH - doorH)/2, zPos), wallCol, mat, parent)
+	part("DoorNeonTop", Vector3.new(doorW + 2, 1.5, 4.6), CFrame.new(0, doorH, zPos), neonCol or PINK, Enum.Material.Neon, parent)
+	part("DoorNeonL", Vector3.new(1.5, doorH, 4.6), CFrame.new(-doorW/2, doorH/2, zPos), neonCol or PINK, Enum.Material.Neon, parent)
+	part("DoorNeonR", Vector3.new(1.5, doorH, 4.6), CFrame.new(doorW/2, doorH/2, zPos), neonCol or PINK, Enum.Material.Neon, parent)
 end
 
-for _, lx in ipairs({-45, 0, 45}) do
-	for _, lz in ipairs({DORM_Z - 40, DORM_Z, DORM_Z + 40}) do
-		createPart("LampHousing", Vector3.new(20, 1.5, 8), CFrame.new(lx, 66.2, lz), DARK, Enum.Material.Metal, dormFolder)
-		local lamp = createPart("DormLamp", Vector3.new(18, 1.0, 6), CFrame.new(lx, 65.2, lz), Color3.fromRGB(235, 245, 255), Enum.Material.Neon, dormFolder)
-		local pl = Instance.new("PointLight")
-		pl.Color = Color3.fromRGB(235, 245, 255)
-		pl.Range = 75
-		pl.Brightness = 1.9
-		pl.Shadows = true
-		pl.Parent = lamp
-	end
-end
+-- СТАРТ: ОБЩЕЖИТИЕ СО СТОЛОМ ВЫДАЧИ (НОЖИ И ЕДА) И АВТОМАТИЧЕСКИМИ ДВЕРЯМИ
+local DORM_Z = 120
+part("DormFloor", Vector3.new(150, 4, 120), CFrame.new(0, 1, DORM_Z), Color3.fromRGB(150, 155, 165), Enum.Material.Marble, dormFolder, 0, 0.2)
+part("DormCeiling", Vector3.new(150, 4, 120), CFrame.new(0, 56, DORM_Z), Color3.fromRGB(28, 30, 38), Enum.Material.CorrodedMetal, dormFolder)
+part("DormWallL", Vector3.new(4, 56, 120), CFrame.new(-75, 28, DORM_Z), Color3.fromRGB(175, 180, 188), Enum.Material.Brick, dormFolder)
+part("DormWallR", Vector3.new(4, 56, 120), CFrame.new(75, 28, DORM_Z), Color3.fromRGB(175, 180, 188), Enum.Material.Brick, dormFolder)
+part("DormWallBack", Vector3.new(154, 56, 4), CFrame.new(0, 28, DORM_Z + 60), Color3.fromRGB(175, 180, 188), Enum.Material.Brick, dormFolder)
+buildGateWall(60, 150, 56, Color3.fromRGB(175, 180, 188), Enum.Material.Brick, dormFolder, 32, 22, PINK)
 
-local function buildBunkBed(pos)
-	for _, ox in ipairs({-4.5, 4.5}) do
-		for _, oz in ipairs({-8, 8}) do
-			createPart("BedPost", Vector3.new(0.6, 26, 0.6), CFrame.new(pos + Vector3.new(ox, 13, oz)), STEEL, Enum.Material.CorrodedMetal, dormFolder)
-		end
-	end
-	for step = 1, 7 do
-		createPart("LadderRung", Vector3.new(0.3, 0.3, 3.2), CFrame.new(pos + Vector3.new(-4.6, step * 3.1, 6.2)), STEEL, Enum.Material.Metal, dormFolder)
-	end
-	for tier = 1, 3 do
-		local by = tier * 7.5 - 3
-		createPart("BedFrame", Vector3.new(9.2, 0.5, 16.2), CFrame.new(pos + Vector3.new(0, by, 0)), STEEL, Enum.Material.DiamondPlate, dormFolder)
-		createPart("Mattress", Vector3.new(8.4, 0.9, 15.2), CFrame.new(pos + Vector3.new(0, by + 0.8, 0)), Color3.fromRGB(240, 242, 248), Enum.Material.Fabric, dormFolder)
-		createPart("Pillow", Vector3.new(5.5, 0.8, 3.2), CFrame.new(pos + Vector3.new(0, by + 1.6, 5.5)), Color3.fromRGB(250, 250, 255), Enum.Material.Fabric, dormFolder)
-		createPart("Blanket", Vector3.new(8.5, 0.3, 9.5), CFrame.new(pos + Vector3.new(0, by + 1.45, -2.5)), Color3.fromRGB(215, 222, 232), Enum.Material.Fabric, dormFolder)
-	end
+local doorLeft = part("AutoDoorL", Vector3.new(16, 21.5, 2.5), CFrame.new(-8, 13.5, 60), STEEL, Enum.Material.DiamondPlate, dormFolder, 0, 0.35)
+local doorRight = part("AutoDoorR", Vector3.new(16, 21.5, 2.5), CFrame.new(8, 13.5, 60), STEEL, Enum.Material.DiamondPlate, dormFolder, 0, 0.35)
+part("DoorStripeL", Vector3.new(14, 1.2, 2.8), CFrame.new(-8, 14, 60), PINK, Enum.Material.Neon, doorLeft)
+part("DoorStripeR", Vector3.new(14, 1.2, 2.8), CFrame.new(8, 14, 60), PINK, Enum.Material.Neon, doorRight)
+part("DoorSensor", Vector3.new(38, 18, 28), CFrame.new(0, 11, 60), TEAL, Enum.Material.SmoothPlastic, dormFolder, 1, 0, false, false)
+
+for _, lx in ipairs({-38, 0, 38}) do
+	local lamp = part("DormLamp", Vector3.new(18, 1.2, 6), CFrame.new(lx, 53.5, DORM_Z), Color3.fromRGB(235, 245, 255), Enum.Material.Neon, dormFolder)
+	local pl = Instance.new("PointLight", lamp)
+	pl.Color = Color3.fromRGB(235, 245, 255) pl.Range = 75 pl.Brightness = 1.9 pl.Shadows = true
 end
 
 for _, side in ipairs({-1, 1}) do
-	for row = 0, 4 do
-		buildBunkBed(Vector3.new(side * 68, 3, DORM_Z - 48 + row * 24))
-		buildBunkBed(Vector3.new(side * 52, 3, DORM_Z - 48 + row * 24))
-	end
-end
-
-local board = createPart("ScoreBoard", Vector3.new(44, 16, 1.5), CFrame.new(0, 46, DORM_Z - 77.5), Color3.fromRGB(12, 14, 18), Enum.Material.Metal, dormFolder)
-createPart("BoardTrim", Vector3.new(45.5, 17.5, 1.2), CFrame.new(0, 46, DORM_Z - 78.2), GOLD, Enum.Material.Neon, dormFolder)
-local bGui = Instance.new("SurfaceGui")
-bGui.Face = Enum.NormalId.Back
-bGui.Parent = board
-
-local bTxt = Instance.new("TextLabel")
-bTxt.Size = UDim2.new(1, 0, 1, 0)
-bTxt.BackgroundTransparency = 1
-bTxt.Text = "₩ 45,600,000,000\nИГРА №5: СТЕКЛЯННЫЙ МОСТ"
-bTxt.Font = Enum.Font.GothamBlack
-bTxt.TextSize = 36
-bTxt.TextColor3 = GOLD
-bTxt.Parent = bGui
-
-createPart("CorridorFloor", Vector3.new(48, 4, 30), CFrame.new(0, 1, 88), DARK, Enum.Material.DiamondPlate, arenaFolder, 0, 0.2)
-createPart("CorridorWallL", Vector3.new(3, 26, 30), CFrame.new(-24, 14, 88), PINK, Enum.Material.Brick, arenaFolder)
-createPart("CorridorWallR", Vector3.new(3, 26, 30), CFrame.new(24, 14, 88), PINK, Enum.Material.Brick, arenaFolder)
-createPart("CorridorRoof", Vector3.new(51, 3, 30), CFrame.new(0, 27, 88), DARK, Enum.Material.CorrodedMetal, arenaFolder)
-
--- 5. ЦИРКОВОЙ ЗАЛ СТЕКЛЯННОГО МОСТА С ПРОЖЕКТОРАМИ И ТЕКСТУРАМИ
-local HALL_LEN = 1160
-local HALL_W = 220
-local HALL_H = 140
-local CENTER_Z = -480
-
-createPart("AbyssFloor", Vector3.new(HALL_W + 20, 6, HALL_LEN + 20), CFrame.new(0, -65, CENTER_Z), Color3.fromRGB(14, 16, 22), Enum.Material.Basalt, arenaFolder)
-createPart("WallLeft", Vector3.new(6, HALL_H, HALL_LEN + 20), CFrame.new(-HALL_W / 2, 10, CENTER_Z), Color3.fromRGB(30, 28, 36), Enum.Material.Brick, arenaFolder)
-createPart("WallRight", Vector3.new(6, HALL_H, HALL_LEN + 20), CFrame.new(HALL_W / 2, 10, CENTER_Z), Color3.fromRGB(30, 28, 36), Enum.Material.Brick, arenaFolder)
-createPart("WallFront", Vector3.new(HALL_W + 20, HALL_H, 6), CFrame.new(0, 10, -1060), Color3.fromRGB(30, 28, 36), Enum.Material.Brick, arenaFolder)
-createPart("Ceiling", Vector3.new(HALL_W + 20, 6, HALL_LEN + 20), CFrame.new(0, 80, CENTER_Z), Color3.fromRGB(18, 20, 26), Enum.Material.CorrodedMetal, arenaFolder)
-createPart("HallBackL", Vector3.new(86, HALL_H, 6), CFrame.new(-67, 10, 76), Color3.fromRGB(30, 28, 36), Enum.Material.Brick, arenaFolder)
-createPart("HallBackR", Vector3.new(86, HALL_H, 6), CFrame.new(67, 10, 76), Color3.fromRGB(30, 28, 36), Enum.Material.Brick, arenaFolder)
-createPart("HallBackTop", Vector3.new(52, 114, 6), CFrame.new(0, 84, 76), Color3.fromRGB(30, 28, 36), Enum.Material.Brick, arenaFolder)
-
-for z = 60, -1040, -40 do
-	local idx = math.abs(z / 40)
-	local col = (idx % 2 == 0) and PINK or TEAL
-	createPart("TentL", Vector3.new(1.5, HALL_H - 12, 38), CFrame.new(-HALL_W / 2 + 3.5, 10, z), col, Enum.Material.Fabric, arenaFolder)
-	createPart("TentR", Vector3.new(1.5, HALL_H - 12, 38), CFrame.new(HALL_W / 2 - 3.5, 10, z), col, Enum.Material.Fabric, arenaFolder)
-	for _, sideX in ipairs({-HALL_W / 2 + 6, HALL_W / 2 - 6}) do
-		local bulb = createPart("Bulb", Vector3.new(2.2, 2.2, 2.2), CFrame.new(sideX, 42, z), BULB, Enum.Material.Neon, arenaFolder)
-		bulb.Shape = Enum.PartType.Ball
-		if idx % 2 == 0 then
-			local pl = Instance.new("PointLight")
-			pl.Color = BULB
-			pl.Range = 60
-			pl.Brightness = 1.4
-			pl.Shadows = true
-			pl.Parent = bulb
+	for r = 0, 3 do
+		local bp = Vector3.new(side * 56, 3, DORM_Z - 35 + r * 24)
+		for _, ox in ipairs({-4.5, 4.5}) do
+			for _, oz in ipairs({-8, 8}) do
+				part("Post", Vector3.new(0.6, 24, 0.6), CFrame.new(bp + Vector3.new(ox, 12, oz)), STEEL, Enum.Material.CorrodedMetal, dormFolder)
+			end
+		end
+		for t = 1, 3 do
+			local by = t * 7 - 2.5
+			part("Frame", Vector3.new(9, 0.5, 16), CFrame.new(bp + Vector3.new(0, by, 0)), STEEL, Enum.Material.DiamondPlate, dormFolder)
+			part("Mattress", Vector3.new(8.2, 0.8, 15), CFrame.new(bp + Vector3.new(0, by + 0.7, 0)), Color3.fromRGB(240, 242, 248), Enum.Material.Fabric, dormFolder)
+			part("Pillow", Vector3.new(5.5, 0.7, 3), CFrame.new(bp + Vector3.new(0, by + 1.4, 5.5)), Color3.fromRGB(250, 250, 255), Enum.Material.Fabric, dormFolder)
 		end
 	end
-	createPart("RoofArch", Vector3.new(HALL_W - 6, 2.5, 3), CFrame.new(0, 76, z), DARK, Enum.Material.CorrodedMetal, arenaFolder)
-	createPart("SpotCasing", Vector3.new(6, 3, 6), CFrame.new(0, 75, z), DARK, Enum.Material.Metal, arenaFolder)
-	local spotLamp = createPart("SpotLamp", Vector3.new(4.5, 1.5, 4.5), CFrame.new(0, 73.2, z), BULB, Enum.Material.Neon, arenaFolder)
-	spotLamp.Shape = Enum.PartType.Cylinder
-	if idx % 2 == 0 then
-		local sl = Instance.new("SpotLight")
-		sl.Face = Enum.NormalId.Bottom
-		sl.Angle = 75
-		sl.Range = 120
-		sl.Brightness = 3.0
-		sl.Shadows = true
-		sl.Color = Color3.fromRGB(255, 240, 215)
-		sl.Parent = spotLamp
-		local dust = Instance.new("ParticleEmitter")
-		dust.Rate = 6
-		dust.Lifetime = NumberRange.new(3, 5)
-		dust.Speed = NumberRange.new(0.5, 1.5)
-		dust.Size = NumberSequence.new(0.18)
-		dust.Color = ColorSequence.new(BULB)
-		dust.Parent = spotLamp
+end
+
+-- СТОЛ ВЫДАЧИ ВЕЩЕЙ (НОЖИ И ЕДА)
+part("SupplyTableTop", Vector3.new(28, 0.8, 7), CFrame.new(0, 6.2, 102), Color3.fromRGB(215, 220, 230), Enum.Material.Metal, dormFolder, 0, 0.35)
+part("SupplyTableTrim", Vector3.new(28.4, 0.4, 7.4), CFrame.new(0, 5.8, 102), TEAL, Enum.Material.Neon, dormFolder)
+for _, tx in ipairs({-12, 12}) do
+	for _, tz in ipairs({99.5, 104.5}) do
+		part("TableLeg", Vector3.new(0.8, 3.2, 0.8), CFrame.new(tx, 4.4, tz), DARK, Enum.Material.Metal, dormFolder)
 	end
 end
-local piggyPos = Vector3.new(0, 52, -460)
-local piggy = createPart("PiggyBank", Vector3.new(26, 20, 34), CFrame.new(piggyPos), GOLD, Enum.Material.Glass, arenaFolder, 0.32, 0.5)
-piggy.Shape = Enum.PartType.Ball
-createPart("PiggySnout", Vector3.new(7, 7, 5), CFrame.new(piggyPos + Vector3.new(0, -1, 17)), GOLD, Enum.Material.Glass, arenaFolder, 0.3, 0.5)
-createPart("PiggyMoney", Vector3.new(16, 10, 20), CFrame.new(piggyPos + Vector3.new(0, -2, 0)), Color3.fromRGB(85, 185, 75), Enum.Material.Neon, arenaFolder)
-createPart("PiggyChain", Vector3.new(1, 26, 1), CFrame.new(piggyPos + Vector3.new(0, 21, 0)), STEEL, Enum.Material.CorrodedMetal, arenaFolder)
-local pigLight = Instance.new("PointLight")
-pigLight.Color = GOLD
-pigLight.Range = 75
-pigLight.Brightness = 2.6
-pigLight.Shadows = true
-pigLight.Parent = piggy
--- Платформы с четким перепадом высот (без Z-fighting)
-createPart("StartPlatform", Vector3.new(74, 6, 65), CFrame.new(0, 0, 42), Color3.fromRGB(38, 42, 52), Enum.Material.DiamondPlate, arenaFolder, 0, 0.2)
-createPart("StartFloor", Vector3.new(64, 0.8, 56), CFrame.new(0, 3.4, 42), Color3.fromRGB(28, 125, 122), Enum.Material.Marble, arenaFolder, 0, 0.15)
-createPart("StartTrim", Vector3.new(76, 1.2, 67), CFrame.new(0, 1.8, 42), PINK, Enum.Material.Neon, arenaFolder)
-createPart("StartRailL", Vector3.new(2, 4.5, 65), CFrame.new(-36, 5.2, 42), Color3.fromRGB(220, 225, 235), Enum.Material.Metal, arenaFolder, 0, 0.35)
-createPart("StartRailR", Vector3.new(2, 4.5, 65), CFrame.new(36, 5.2, 42), Color3.fromRGB(220, 225, 235), Enum.Material.Metal, arenaFolder, 0, 0.35)
-createPart("GateL", Vector3.new(4, 26, 4), CFrame.new(-20, 16, 10), DARK, Enum.Material.CorrodedMetal, arenaFolder)
-createPart("GateR", Vector3.new(4, 26, 4), CFrame.new(20, 16, 10), DARK, Enum.Material.CorrodedMetal, arenaFolder)
-createPart("GateTop", Vector3.new(46, 5, 5), CFrame.new(0, 30, 10), PINK, Enum.Material.Neon, arenaFolder)
-local FIN_Z = -965
-createPart("FinishPlatform", Vector3.new(84, 6, 75), CFrame.new(0, 0, FIN_Z), Color3.fromRGB(38, 42, 52), Enum.Material.DiamondPlate, arenaFolder, 0, 0.2)
-createPart("FinishFloor", Vector3.new(70, 0.8, 65), CFrame.new(0, 3.4, FIN_Z), GOLD, Enum.Material.Marble, arenaFolder, 0, 0.25)
-createPart("FinishTrim", Vector3.new(86, 1.2, 77), CFrame.new(0, 1.8, FIN_Z), GOLD, Enum.Material.Neon, arenaFolder)
-createPart("FinGateL", Vector3.new(5, 32, 5), CFrame.new(-24, 19, FIN_Z - 25), DARK, Enum.Material.CorrodedMetal, arenaFolder)
-createPart("FinGateR", Vector3.new(5, 32, 5), CFrame.new(24, 19, FIN_Z - 25), DARK, Enum.Material.CorrodedMetal, arenaFolder)
-createPart("FinGateTop", Vector3.new(56, 6, 6), CFrame.new(0, 36, FIN_Z - 25), GOLD, Enum.Material.Neon, arenaFolder)
-createPart("WinTrigger", Vector3.new(44, 1.2, 24), CFrame.new(0, 4.4, FIN_Z - 15), Color3.fromRGB(60, 245, 130), Enum.Material.Neon, arenaFolder)
-for gz = -140, -860, -180 do
-	createPart("GuardPostL", Vector3.new(14, 2, 14), CFrame.new(-44, 2, gz), DARK, Enum.Material.DiamondPlate, arenaFolder, 0, 0.2)
-	createPart("PostTrimL", Vector3.new(14.6, 0.5, 14.6), CFrame.new(-44, 3.3, gz), PINK, Enum.Material.Neon, arenaFolder)
-	createPart("GuardPostR", Vector3.new(14, 2, 14), CFrame.new(44, 2, gz), DARK, Enum.Material.DiamondPlate, arenaFolder, 0, 0.2)
-	createPart("PostTrimR", Vector3.new(14.6, 0.5, 14.6), CFrame.new(44, 3.3, gz), PINK, Enum.Material.Neon, arenaFolder)
+
+for kx = -10, -4, 3 do
+	part("KnifeBladeDisp", Vector3.new(0.2, 0.1, 1.8), CFrame.new(kx, 6.7, 102) * CFrame.Angles(0, math.rad(25), 0), Color3.fromRGB(210, 220, 235), Enum.Material.Metal, dormFolder, 0, 0.7)
+	part("KnifeHiltDisp", Vector3.new(0.28, 0.18, 0.9), CFrame.new(kx - 0.5, 6.7, 103.1) * CFrame.Angles(0, math.rad(25), 0), DARK, Enum.Material.Leather, dormFolder)
 end
--- 6. СТЕКЛЯННЫЙ МОСТ НА 45 РЯДОВ С ЗАЩИТОЙ ОТ ЧИТЕРОВ
-local ROWS = 45
-local ROW_STEP = 18
-local START_BRIDGE_Z = -2
-local BRIDGE_LEN = ROWS * ROW_STEP + 30
-local BRIDGE_MID_Z = START_BRIDGE_Z - BRIDGE_LEN / 2 + 12
+local knifeStand = part("KnifeDispenser", Vector3.new(9, 1.2, 5), CFrame.new(-7, 6.8, 102), PINK, Enum.Material.Neon, dormFolder, 0.85, 0, false, false)
+local knifePrompt = Instance.new("ProximityPrompt", knifeStand)
+knifePrompt.ActionText = "Взять Боевой Нож"
+knifePrompt.ObjectText = "Снаряжение"
+knifePrompt.HoldDuration = 0.2
+knifePrompt.MaxActivationDistance = 12
+
+for fx = 4, 10, 3 do
+	part("LunchBox", Vector3.new(1.8, 0.7, 1.4), CFrame.new(fx, 6.95, 102), Color3.fromRGB(235, 185, 95), Enum.Material.WoodPlanks, dormFolder)
+	part("SodaCan", Vector3.new(0.6, 1.0, 0.6), CFrame.new(fx + 0.6, 7.1, 100.8), TEAL, Enum.Material.Metal, dormFolder, 0, 0.4).Shape = Enum.PartType.Cylinder
+end
+local foodStand = part("FoodDispenser", Vector3.new(9, 1.2, 5), CFrame.new(7, 6.8, 102), TEAL, Enum.Material.Neon, dormFolder, 0.85, 0, false, false)
+local foodPrompt = Instance.new("ProximityPrompt", foodStand)
+foodPrompt.ActionText = "Взять Еду (Восст. стамины)"
+foodPrompt.ObjectText = "Питание участников"
+foodPrompt.HoldDuration = 0.2
+foodPrompt.MaxActivationDistance = 12
+-- ЭТАП 1: «ТИШЕ ЕДЕШЬ — ДАЛЬШЕ БУДЕШЬ» + КУКЛА ЁНХИ + ТУРЕЛИ В СТЕНАХ + ПАРКУР-УКРЫТИЯ
+part("Stage1Sand", Vector3.new(150, 4, 190), CFrame.new(0, 1, -35), Color3.fromRGB(218, 192, 145), Enum.Material.Sand, rlglFolder)
+part("Stage1WallL", Vector3.new(4, 70, 190), CFrame.new(-75, 35, -35), Color3.fromRGB(165, 72, 65), Enum.Material.Brick, rlglFolder)
+part("Stage1WallR", Vector3.new(4, 70, 190), CFrame.new(75, 35, -35), Color3.fromRGB(165, 72, 65), Enum.Material.Brick, rlglFolder)
+part("Stage1SkyRoof", Vector3.new(154, 4, 190), CFrame.new(0, 70, -35), Color3.fromRGB(135, 195, 245), Enum.Material.Neon, rlglFolder, 0.25)
+buildGateWall(-130, 150, 70, Color3.fromRGB(165, 72, 65), Enum.Material.Brick, rlglFolder, 32, 20, PINK)
+part("StartLine", Vector3.new(146, 0.3, 3), CFrame.new(0, 3.15, 45), Color3.fromRGB(255, 255, 255), Enum.Material.Neon, rlglFolder)
+part("FinishLineRLGL", Vector3.new(146, 0.3, 4), CFrame.new(0, 3.15, -90), PINK, Enum.Material.Neon, rlglFolder)
+-- Паркур-барьеры на арене Куклы (можно перепрыгивать с анимацией паркура как в Blackout Revival!)
+for _, pPos in ipairs({Vector3.new(-25, 5, 10), Vector3.new(25, 5, -20), Vector3.new(-15, 5, -50), Vector3.new(20, 5, -68)}) do
+	local vaultBox = part("VaultCover", Vector3.new(16, 4.2, 3.5), CFrame.new(pPos), Color3.fromRGB(185, 155, 110), Enum.Material.WoodPlanks, rlglFolder)
+	vaultBox:SetAttribute("Vaultable", true)
+end
+-- Детализированные 3D-турели в стенах
+local function buildWallTurret(pos, isLeft)
+	local tModel = Instance.new("Model", turretsFolder)
+	tModel.Name = "WallTurret"
+	local dir = isLeft and 1 or -1
+	part("TurretMount", Vector3.new(2.5, 7, 7), CFrame.new(pos), DARK, Enum.Material.DiamondPlate, tModel)
+	part("MountTrim", Vector3.new(2.8, 7.4, 7.4), CFrame.new(pos), PINK, Enum.Material.Neon, tModel)
+	local head = part("TurretHead", Vector3.new(4.2, 3.2, 4.2), CFrame.new(pos + Vector3.new(dir * 2.5, 0, 0)), STEEL, Enum.Material.Metal, tModel, 0, 0.4)
+	local b1 = part("Barrel1", Vector3.new(0.6, 0.6, 5.5), head.CFrame * CFrame.new(-0.8, 0.4, -3.5), DARK, Enum.Material.Metal, head, 0, 0.5)
+	local b2 = part("Barrel2", Vector3.new(0.6, 0.6, 5.5), head.CFrame * CFrame.new(0.8, 0.4, -3.5), DARK, Enum.Material.Metal, head, 0, 0.5)
+	local tip1 = part("Muzzle1", Vector3.new(0.7, 0.7, 0.4), head.CFrame * CFrame.new(-0.8, 0.4, -6.3), PINK, Enum.Material.Neon, head)
+	local tip2 = part("Muzzle2", Vector3.new(0.7, 0.7, 0.4), head.CFrame * CFrame.new(0.8, 0.4, -6.3), PINK, Enum.Material.Neon, head)
+	local laser = part("LaserSight", Vector3.new(0.25, 0.25, 65), head.CFrame * CFrame.new(0, -0.5, -34), Color3.fromRGB(255, 25, 25), Enum.Material.Neon, head, 0.45, 0, false, false)
+	for _, wPart in ipairs({b1, b2, tip1, tip2, laser}) do
+		wPart.Anchored = false
+		local wc = Instance.new("WeldConstraint", wPart) wc.Part0 = head wc.Part1 = wPart
+	end
+end
+for _, tz in ipairs({25, -10, -45, -78}) do
+	buildWallTurret(Vector3.new(-72.5, 16, tz), true)
+	buildWallTurret(Vector3.new(72.5, 16, tz), false)
+end
+-- Дерево и Кукла Ёнхи
+local treeTrunk = part("TreeTrunk", Vector3.new(44, 8, 8), CFrame.new(0, 25, -118) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromRGB(95, 62, 38), Enum.Material.Wood, rlglFolder)
+treeTrunk.Shape = Enum.PartType.Cylinder
+local foliage = part("TreeLeaves", Vector3.new(34, 24, 34), CFrame.new(0, 52, -118), Color3.fromRGB(58, 130, 62), Enum.Material.LeafyGrass, rlglFolder)
+foliage.Shape = Enum.PartType.Ball
+local dollModel = Instance.new("Model", rlglFolder)
+dollModel.Name = "YoungHeeDoll"
+local DZ = -100
+part("DollBase", Vector3.new(14, 1.5, 14), CFrame.new(0, 3.5, DZ), DARK, Enum.Material.Metal, dollModel)
+part("ShoeL", Vector3.new(3.2, 1.8, 5.2), CFrame.new(-2.4, 5.1, DZ - 0.5), Color3.fromRGB(22, 22, 26), Enum.Material.Leather, dollModel)
+part("ShoeR", Vector3.new(3.2, 1.8, 5.2), CFrame.new(2.4, 5.1, DZ - 0.5), Color3.fromRGB(22, 22, 26), Enum.Material.Leather, dollModel)
+part("SockL", Vector3.new(2.6, 6.0, 2.6), CFrame.new(-2.4, 9.0, DZ), Color3.fromRGB(245, 245, 250), Enum.Material.Fabric, dollModel)
+part("SockR", Vector3.new(2.6, 6.0, 2.6), CFrame.new(2.4, 9.0, DZ), Color3.fromRGB(245, 245, 250), Enum.Material.Fabric, dollModel)
+part("LegL", Vector3.new(2.5, 4.5, 2.5), CFrame.new(-2.4, 14.0, DZ), Color3.fromRGB(245, 200, 168), Enum.Material.SmoothPlastic, dollModel)
+part("LegR", Vector3.new(2.5, 4.5, 2.5), CFrame.new(2.4, 14.0, DZ), Color3.fromRGB(245, 200, 168), Enum.Material.SmoothPlastic, dollModel)
+part("DollSkirtTop", Vector3.new(10.8, 5.0, 7.8), CFrame.new(0, 23.0, DZ), Color3.fromRGB(235, 118, 28), Enum.Material.Fabric, dollModel)
+part("DollSkirtFlare", Vector3.new(13.5, 6.5, 10.5), CFrame.new(0, 18.0, DZ), Color3.fromRGB(235, 118, 28), Enum.Material.Fabric, dollModel)
+part("DollBlouse", Vector3.new(9.6, 7.5, 6.8), CFrame.new(0, 29.2, DZ), Color3.fromRGB(252, 224, 52), Enum.Material.Fabric, dollModel)
+part("StrapL", Vector3.new(1.4, 7.2, 7.1), CFrame.new(-2.6, 29.2, DZ), Color3.fromRGB(235, 118, 28), Enum.Material.Fabric, dollModel)
+part("StrapR", Vector3.new(1.4, 7.2, 7.1), CFrame.new(2.6, 29.2, DZ), Color3.fromRGB(235, 118, 28), Enum.Material.Fabric, dollModel)
+part("Collar", Vector3.new(5.5, 1.0, 5.5), CFrame.new(0, 33.2, DZ), Color3.fromRGB(250, 250, 255), Enum.Material.Fabric, dollModel)
+part("SleeveL", Vector3.new(2.6, 3.5, 2.6), CFrame.new(-6.2, 30.8, DZ), Color3.fromRGB(252, 224, 52), Enum.Material.Fabric, dollModel)
+part("SleeveR", Vector3.new(2.6, 3.5, 2.6), CFrame.new(6.2, 30.8, DZ), Color3.fromRGB(252, 224, 52), Enum.Material.Fabric, dollModel)
+part("ArmL", Vector3.new(2.1, 8.5, 2.1), CFrame.new(-6.2, 24.8, DZ), Color3.fromRGB(245, 200, 168), Enum.Material.SmoothPlastic, dollModel)
+part("ArmR", Vector3.new(2.1, 8.5, 2.1), CFrame.new(6.2, 24.8, DZ), Color3.fromRGB(245, 200, 168), Enum.Material.SmoothPlastic, dollModel)
+local dollHead = part("DollHead", Vector3.new(8.2, 8.6, 8.2), CFrame.new(0, 38.0, DZ), Color3.fromRGB(245, 200, 168), Enum.Material.SmoothPlastic, dollModel)
+dollHead.Shape = Enum.PartType.Ball
+local function attachHeadPart(n, sz, offset, col, mat, isBall)
+	local p = part(n, sz, dollHead.CFrame * offset, col, mat, dollHead)
+	if isBall then p.Shape = Enum.PartType.Ball end
+	p.Anchored = false
+	local w = Instance.new("WeldConstraint", p) w.Part0 = dollHead w.Part1 = p
+	return p
+end
+attachHeadPart("HairCap", Vector3.new(8.6, 8.2, 8.6), CFrame.new(0, 0.7, -0.5), Color3.fromRGB(20, 20, 24), Enum.Material.SmoothPlastic, true)
+attachHeadPart("Bangs", Vector3.new(6.8, 2.2, 2.5), CFrame.new(0, 2.6, 3.1), Color3.fromRGB(20, 20, 24), Enum.Material.SmoothPlastic, true)
+attachHeadPart("PigtailL", Vector3.new(3.4, 6.8, 3.4), CFrame.new(-5.2, -0.8, -0.6) * CFrame.Angles(0, 0, math.rad(-18)), Color3.fromRGB(20, 20, 24), Enum.Material.SmoothPlastic, true)
+attachHeadPart("PigtailR", Vector3.new(3.4, 6.8, 3.4), CFrame.new(5.2, -0.8, -0.6) * CFrame.Angles(0, 0, math.rad(18)), Color3.fromRGB(20, 20, 24), Enum.Material.SmoothPlastic, true)
+attachHeadPart("BowL", Vector3.new(1.8, 1.8, 1.8), CFrame.new(-4.5, 2.0, -0.4), PINK, Enum.Material.Neon, true)
+attachHeadPart("BowR", Vector3.new(1.8, 1.8, 1.8), CFrame.new(4.5, 2.0, -0.4), PINK, Enum.Material.Neon, true)
+attachHeadPart("EyeL", Vector3.new(1.2, 1.2, 1.2), CFrame.new(-1.8, 0.4, 3.6), Color3.fromRGB(20, 20, 25), Enum.Material.Neon, true)
+attachHeadPart("EyeR", Vector3.new(1.2, 1.2, 1.2), CFrame.new(1.8, 0.4, 3.6), Color3.fromRGB(20, 20, 25), Enum.Material.Neon, true)
+attachHeadPart("Mouth", Vector3.new(1.8, 0.7, 0.8), CFrame.new(0, -1.8, 3.7), Color3.fromRGB(220, 65, 75), Enum.Material.SmoothPlastic, true)
+part("StatusLight", Vector3.new(32, 4.5, 4.8), CFrame.new(0, 23.5, -130), Color3.fromRGB(45, 235, 110), Enum.Material.Neon, rlglFolder)
+part("CP_Stage2", Vector3.new(32, 1.5, 16), CFrame.new(0, 3.5, -138), TEAL, Enum.Material.Neon, cpsFolder).Name = "2"
+-- ЭТАП 2: «САХАРНЫЕ СОТЫ ДАЛЬГОНА» (С ПАРКУР-ПРЕПЯТСТВИЯМИ)
+part("DalgonaFloor", Vector3.new(140, 4, 140), CFrame.new(0, 1, -200), Color3.fromRGB(235, 185, 95), Enum.Material.Sand, dalgonaFolder)
+part("DalgonaWallL", Vector3.new(4, 46, 140), CFrame.new(-70, 23, -200), TEAL, Enum.Material.Brick, dalgonaFolder)
+part("DalgonaWallR", Vector3.new(4, 46, 140), CFrame.new(70, 23, -200), PINK, Enum.Material.Brick, dalgonaFolder)
+part("DalgonaRoof", Vector3.new(144, 4, 140), CFrame.new(0, 46, -200), Color3.fromRGB(155, 205, 245), Enum.Material.Neon, dalgonaFolder, 0.25)
+buildGateWall(-270, 140, 46, PINK, Enum.Material.Brick, dalgonaFolder, 32, 20, TEAL)
+local wallConfigs = {
+	{x = -24, z = -165, w = 88, d = 4},
+	{x = 24,  z = -195, w = 88, d = 4},
+	{x = -24, z = -225, w = 88, d = 4},
+	{x = 24,  z = -250, w = 88, d = 4}
+}
+for _, wc in ipairs(wallConfigs) do
+	part("HoneyWall", Vector3.new(wc.w, 18, wc.d), CFrame.new(wc.x, 11, wc.z), Color3.fromRGB(215, 155, 55), Enum.Material.SmoothPlastic, dalgonaFolder)
+	part("HoneyTop", Vector3.new(wc.w + 1, 1.2, wc.d + 1), CFrame.new(wc.x, 20.2, wc.z), GOLD, Enum.Material.Neon, dalgonaFolder)
+end
+part("CP_Stage3", Vector3.new(32, 1.5, 16), CFrame.new(0, 3.5, -278), TEAL, Enum.Material.Neon, cpsFolder).Name = "3"
+-- ЭТАП 3: «ПЕРЕТЯГИВАНИЕ КАНАТА»
+part("TugAbyss", Vector3.new(180, 4, 150), CFrame.new(0, -65, -345), Color3.fromRGB(14, 16, 22), Enum.Material.Basalt, tugFolder)
+part("TugWallL", Vector3.new(4, 125, 150), CFrame.new(-90, 0, -345), DARK, Enum.Material.Concrete, tugFolder)
+part("TugWallR", Vector3.new(4, 125, 150), CFrame.new(90, 0, -345), DARK, Enum.Material.Concrete, tugFolder)
+part("TugRoof", Vector3.new(184, 4, 150), CFrame.new(0, 62, -345), DARK, Enum.Material.CorrodedMetal, tugFolder)
+buildGateWall(-420, 180, 125, DARK, Enum.Material.Concrete, tugFolder, 36, 22, PINK)
+part("TugTower1", Vector3.new(60, 68, 32), CFrame.new(0, -31, -286), DARK, Enum.Material.Concrete, tugFolder)
+part("TugTower2", Vector3.new(60, 68, 32), CFrame.new(0, -31, -404), DARK, Enum.Material.Concrete, tugFolder)
+part("TugBridge", Vector3.new(14, 2, 92), CFrame.new(0, 2, -345), STEEL, Enum.Material.DiamondPlate, tugFolder, 0, 0.35)
+part("TugRope", Vector3.new(1.4, 1.4, 110), CFrame.new(0, 6.5, -345), Color3.fromRGB(195, 155, 95), Enum.Material.Fabric, tugFolder)
+for _, gz in ipairs({-320, -345, -370}) do
+	local blade = part("Guillotine", Vector3.new(16, 1.5, 2), CFrame.new(0, 12, gz), PINK, Enum.Material.Neon, tugFolder)
+	local gs = Instance.new("Script", blade)
+	gs.Source = [[
+local b = script.Parent
+local baseY = b.Position.Y
+local t = math.random() * 6
+b.Touched:Connect(function(h)
+local hum = h.Parent and h.Parent:FindFirstChild("Humanoid")
+if hum then hum.Health = 0 end
+end)
+game:GetService("RunService").Heartbeat:Connect(function(dt)
+t += dt * 3.2
+b.Position = Vector3.new(b.Position.X, baseY - math.abs(math.sin(t)) * 7.8, b.Position.Z)
+end)
+]]
+end
+part("CP_Stage4", Vector3.new(36, 2, 18), CFrame.new(0, 3.5, -406), PINK, Enum.Material.Neon, cpsFolder).Name = "4"
+-- ЭТАП 4: «СТЕКЛЯННЫЙ МОСТ» НА 18 РЯДОВ
+local ROWS, ROW_STEP, START_BRIDGE_Z = 18, 17, -432
+local BRIDGE_LEN = ROWS * ROW_STEP + 26
+local BRIDGE_MID_Z = START_BRIDGE_Z - BRIDGE_LEN / 2 + 10
+part("BridgeAbyss", Vector3.new(190, 4, 440), CFrame.new(0, -65, -635), Color3.fromRGB(14, 16, 22), Enum.Material.Basalt, bridgeFolder)
+part("HallWallL", Vector3.new(4, 130, 440), CFrame.new(-95, 0, -635), Color3.fromRGB(28, 26, 35), Enum.Material.Brick, bridgeFolder)
+part("HallWallR", Vector3.new(4, 130, 440), CFrame.new(95, 0, -635), Color3.fromRGB(28, 26, 35), Enum.Material.Brick, bridgeFolder)
+part("HallBackEnd", Vector3.new(194, 130, 4), CFrame.new(0, 0, -855), Color3.fromRGB(28, 26, 35), Enum.Material.Brick, bridgeFolder)
+part("HallRoof", Vector3.new(194, 4, 440), CFrame.new(0, 65, -635), DARK, Enum.Material.CorrodedMetal, bridgeFolder)
+for z = -435, -835, -40 do
+	local col = (math.abs(math.floor(z / 40)) % 2 == 0) and PINK or TEAL
+	part("TentL", Vector3.new(1.5, 120, 36), CFrame.new(-92, 0, z), col, Enum.Material.Fabric, bridgeFolder)
+	part("TentR", Vector3.new(1.5, 120, 36), CFrame.new(92, 0, z), col, Enum.Material.Fabric, bridgeFolder)
+	local lamp = part("Spot", Vector3.new(5, 1.5, 5), CFrame.new(0, 62, z), BULB, Enum.Material.Neon, bridgeFolder)
+	lamp.Shape = Enum.PartType.Cylinder
+	local sl = Instance.new("SpotLight", lamp)
+	sl.Face = Enum.NormalId.Bottom sl.Angle = 75 sl.Range = 110 sl.Brightness = 2.8 sl.Shadows = true sl.Color = Color3.fromRGB(255, 240, 215)
+end
 for _, rx in ipairs({-16.5, -5.5, 5.5, 16.5}) do
-	createPart("SteelBeam", Vector3.new(1.1, 1.6, BRIDGE_LEN), CFrame.new(rx, 2.1, BRIDGE_MID_Z), Color3.fromRGB(65, 72, 85), Enum.Material.Metal, arenaFolder, 0, 0.4, false)
-	createPart("BeamNeon", Vector3.new(0.4, 0.4, BRIDGE_LEN), CFrame.new(rx, 1.0, BRIDGE_MID_Z), PINK, Enum.Material.Neon, arenaFolder, 0, 0, false)
+	part("Beam", Vector3.new(1.1, 1.6, BRIDGE_LEN), CFrame.new(rx, 2.1, BRIDGE_MID_Z), STEEL, Enum.Material.Metal, bridgeFolder, 0, 0.5, false)
+	part("BeamNeon", Vector3.new(0.35, 0.35, BRIDGE_LEN), CFrame.new(rx, 1.1, BRIDGE_MID_Z), PINK, Enum.Material.Neon, bridgeFolder, 0, 0, false)
 end
-createPart("AntiCheatWallL", Vector3.new(2, 40, BRIDGE_LEN), CFrame.new(-21, 20, BRIDGE_MID_Z), DARK, Enum.Material.SmoothPlastic, arenaFolder, 1, 0, true, false)
-createPart("AntiCheatWallR", Vector3.new(2, 40, BRIDGE_LEN), CFrame.new(21, 20, BRIDGE_MID_Z), DARK, Enum.Material.SmoothPlastic, arenaFolder, 1, 0, true, false)
+part("AntiCheatL", Vector3.new(2, 40, BRIDGE_LEN), CFrame.new(-21, 20, BRIDGE_MID_Z), DARK, Enum.Material.SmoothPlastic, bridgeFolder, 1, 0, true, false)
+part("AntiCheatR", Vector3.new(2, 40, BRIDGE_LEN), CFrame.new(21, 20, BRIDGE_MID_Z), DARK, Enum.Material.SmoothPlastic, bridgeFolder, 1, 0, true, false)
 for row = 1, ROWS do
 	local rz = START_BRIDGE_Z - (row - 1) * ROW_STEP
 	local safeSide = math.random(1, 2)
 	for side = 1, 2 do
 		local gx = (side == 1) and -11 or 11
 		local isSafe = (side == safeSide)
-		createPart("CrossBar", Vector3.new(12, 1.2, 1.2), CFrame.new(gx, 2.1, rz - 7), Color3.fromRGB(50, 56, 68), Enum.Material.Metal, arenaFolder, 0, 0.35, false)
-		local glass = createPart("GlassPane", Vector3.new(10, 0.7, 14), CFrame.new(gx, 3.2, rz), Color3.fromRGB(185, 240, 255), Enum.Material.Glass, glassFolder, 0.32, 0.55, true)
-		glass:SetAttribute("Row", row)
-		glass:SetAttribute("Side", side)
-		glass:SetAttribute("IsSafe", isSafe)
-		glass:SetAttribute("Broken", false)
-		local sensor = createPart("Sensor", Vector3.new(9.6, 0.7, 13.6), CFrame.new(gx, 3.8, rz), Color3.fromRGB(255, 255, 255), Enum.Material.SmoothPlastic, glass, 1, 0, false, false)
-		local s = Instance.new("Script")
+		part("CrossBar", Vector3.new(12, 1.2, 1.2), CFrame.new(gx, 2.1, rz - 6.8), STEEL, Enum.Material.Metal, bridgeFolder, 0, 0.45, false)
+		local glass = part("GlassPane", Vector3.new(9.6, 0.65, 13.0), CFrame.new(gx, 3.2, rz), Color3.fromRGB(165, 232, 255), Enum.Material.Glass, glassFolder, 0.38, 0.65, true)
+		glass:SetAttribute("Row", row) glass:SetAttribute("Side", side) glass:SetAttribute("IsSafe", isSafe) glass:SetAttribute("Broken", false)
+		part("FrameF", Vector3.new(10.0, 0.85, 0.4), CFrame.new(gx, 3.2, rz + 6.5), STEEL, Enum.Material.Metal, glass, 0, 0.5, false)
+		part("FrameB", Vector3.new(10.0, 0.85, 0.4), CFrame.new(gx, 3.2, rz - 6.5), STEEL, Enum.Material.Metal, glass, 0, 0.5, false)
+		part("FrameL", Vector3.new(0.4, 0.85, 13.2), CFrame.new(gx - 4.8, 3.2, rz), STEEL, Enum.Material.Metal, glass, 0, 0.5, false)
+		part("FrameR", Vector3.new(0.4, 0.85, 13.2), CFrame.new(gx + 4.8, 3.2, rz), STEEL, Enum.Material.Metal, glass, 0, 0.5, false)
+		part("GlassLED", Vector3.new(9.2, 0.15, 0.25), CFrame.new(gx, 2.85, rz + 6.2), Color3.fromRGB(190, 245, 255), Enum.Material.Neon, glass, 0.2, 0, false)
+		local sensor = part("Sensor", Vector3.new(9.4, 0.7, 12.8), CFrame.new(gx, 3.75, rz), Color3.fromRGB(255, 255, 255), Enum.Material.SmoothPlastic, glass, 1, 0, false, false)
+		local s = Instance.new("Script", glass)
 		s.Source = [[
 local pane = script.Parent
 local sensor = pane:WaitForChild("Sensor")
@@ -354,129 +356,698 @@ if not pane:GetAttribute("IsSafe") then
 pane:SetAttribute("Broken", true)
 pane.Transparency = 1
 pane.CanCollide = false
-local snd = Instance.new("Sound")
+for _, ch in ipairs(pane:GetChildren()) do
+if ch:IsA("BasePart") and ch.Name ~= "Sensor" then ch.Transparency = 1 end
+end
+local snd = Instance.new("Sound", pane)
 snd.SoundId = "rbxassetid://9114221580"
-snd.Volume = 1
-snd.Parent = pane
-snd:Play()
-Debris:AddItem(snd, 3)
-for i = 1, 16 do
-local shard = Instance.new("Part")
-shard.Size = Vector3.new(math.random(12, 28) / 10, 0.25, math.random(12, 28) / 10)
+snd.Volume = 1 snd:Play() Debris:AddItem(snd, 3)
+for i = 1, 22 do
+local shard = Instance.new("Part", workspace)
+shard.Size = Vector3.new(math.random(10, 26)/10, 0.2, math.random(10, 26)/10)
 shard.CFrame = pane.CFrame * CFrame.new(math.random(-4, 4), 0, math.random(-5, 5)) * CFrame.Angles(math.random(), math.random(), math.random())
-shard.Color = Color3.fromRGB(195, 245, 255)
+shard.Color = Color3.fromRGB(185, 242, 255)
 shard.Material = Enum.Material.Glass
-shard.Transparency = 0.3
-shard.Reflectance = 0.5
+shard.Transparency = 0.25
+shard.Reflectance = 0.65
 shard.CanCollide = false
-shard.Parent = workspace
 Debris:AddItem(shard, 3.5)
 end
 end
 end)
 ]]
-		s.Parent = glass
 	end
-end---
+end
+-- ЭТАП 5: «ФИНАЛ: ИГРА В КАЛЬМАРА»
+local FIN_Z = -795
+part("FinalArena", Vector3.new(110, 6, 95), CFrame.new(0, 0, FIN_Z), Color3.fromRGB(35, 38, 48), Enum.Material.DiamondPlate, finalFolder, 0, 0.2)
+part("FinalMarble", Vector3.new(96, 0.8, 82), CFrame.new(0, 3.4, FIN_Z), GOLD, Enum.Material.Marble, finalFolder, 0, 0.25)
+part("SquidCircle", Vector3.new(1, 24, 24), CFrame.new(0, 3.9, FIN_Z + 12) * CFrame.Angles(0, 0, math.rad(90)), PINK, Enum.Material.Neon, finalFolder).Shape = Enum.PartType.Cylinder
+part("SquidBody", Vector3.new(22, 0.6, 30), CFrame.new(0, 3.9, FIN_Z - 14), TEAL, Enum.Material.Neon, finalFolder)
+local piggyPos = Vector3.new(0, 44, FIN_Z - 10)
+local piggy = part("PiggyBank", Vector3.new(26, 20, 34), CFrame.new(piggyPos), GOLD, Enum.Material.Glass, finalFolder, 0.3, 0.55)
+piggy.Shape = Enum.PartType.Ball
+part("PiggyMoney", Vector3.new(16, 10, 20), CFrame.new(piggyPos + Vector3.new(0, -2, 0)), Color3.fromRGB(85, 185, 75), Enum.Material.Neon, finalFolder)
+local pLight = Instance.new("PointLight", piggy) pLight.Color = GOLD pLight.Range = 80 pLight.Brightness = 2.8 pLight.Shadows = true
+part("WinTrigger", Vector3.new(44, 1.5, 22), CFrame.new(0, 4.4, FIN_Z - 26), Color3.fromRGB(60, 245, 130), Enum.Material.Neon, finalFolder)
+-- 3. UI (ТАЙМЕР 02:00 + КНОПКИ + ЧАТ)
+local hudGui = Instance.new("ScreenGui", StarterGui) hudGui.Name = "SquidHudUI" hudGui.ResetOnSpawn = false
+local topFrame = Instance.new("Frame", hudGui)
+topFrame.Size = UDim2.new(0, 480, 0, 50) topFrame.Position = UDim2.new(0.5, -240, 0.015, 0)
+topFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 28) topFrame.BackgroundTransparency = 0.15
+Instance.new("UICorner", topFrame).CornerRadius = UDim.new(0, 12)
+local hStroke = Instance.new("UIStroke", topFrame) hStroke.Color = PINK hStroke.Thickness = 2
+local symLbl = Instance.new("TextLabel", topFrame)
+symLbl.Size = UDim2.new(0.26, 0, 1, 0) symLbl.Position = UDim2.new(0.03, 0, 0, 0) symLbl.BackgroundTransparency = 1
+symLbl.Text = "○ △ □" symLbl.Font = Enum.Font.GothamBlack symLbl.TextSize = 16 symLbl.TextXAlignment = Enum.TextXAlignment.Left symLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+local timerLbl = Instance.new("TextLabel", topFrame)
+timerLbl.Name = "TimerLbl" timerLbl.Size = UDim2.new(0.22, 0, 1, 0) timerLbl.Position = UDim2.new(0.25, 0, 0, 0) timerLbl.BackgroundTransparency = 1
+timerLbl.Text = "02:00" timerLbl.Font = Enum.Font.GothamBlack timerLbl.TextSize = 20 timerLbl.TextColor3 = GOLD
+local botsBtn = Instance.new("TextButton", topFrame)
+botsBtn.Name = "BotsBtn" botsBtn.Size = UDim2.new(0.25, 0, 0.72, 0) botsBtn.Position = UDim2.new(0.48, 0, 0.14, 0)
+botsBtn.BackgroundColor3 = TEAL botsBtn.Text = "Боты" botsBtn.Font = Enum.Font.GothamBold botsBtn.TextSize = 12 botsBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+Instance.new("UICorner", botsBtn).CornerRadius = UDim.new(0, 8)
+local resetBtn = Instance.new("TextButton", topFrame)
+resetBtn.Name = "ResetBtn" resetBtn.Size = UDim2.new(0.24, 0, 0.72, 0) resetBtn.Position = UDim2.new(0.74, 0, 0.14, 0)
+resetBtn.BackgroundColor3 = PINK resetBtn.Text = "Новый мост" resetBtn.Font = Enum.Font.GothamBold resetBtn.TextSize = 12 resetBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+Instance.new("UICorner", resetBtn).CornerRadius = UDim.new(0, 8)
+local hudClient = Instance.new("LocalScript", topFrame)
+hudClient.Source = [[
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local remote = ReplicatedStorage:WaitForChild("GameControlEvent")
+local timerRemote = ReplicatedStorage:WaitForChild("TimerUpdateEvent")
+local tLbl = script.Parent:WaitForChild("TimerLbl")
+script.Parent:WaitForChild("BotsBtn").MouseButton1Click:Connect(function() remote:FireServer("SpawnBots") end)
+script.Parent:WaitForChild("ResetBtn").MouseButton1Click:Connect(function() remote:FireServer("ResetBridge") end)
+timerRemote.OnClientEvent:Connect(function(sec, isRed)
+local m = math.floor(sec / 60)
+local s = sec % 60
+tLbl.Text = string.format("%02d:%02d", m, s)
+tLbl.TextColor3 = isRed and Color3.fromRGB(255, 45, 45) or Color3.fromRGB(60, 245, 130)
+end)
+]]
+local chatGui = Instance.new("ScreenGui", StarterGui) chatGui.Name = "SquidChatUI" chatGui.ResetOnSpawn = false
+local chatBox = Instance.new("Frame", chatGui)
+chatBox.Size = UDim2.new(0, 330, 0, 185) chatBox.Position = UDim2.new(0.012, 0, 0.73, 0)
+chatBox.BackgroundColor3 = Color3.fromRGB(18, 20, 28) chatBox.BackgroundTransparency = 0.22
+Instance.new("UICorner", chatBox).CornerRadius = UDim.new(0, 12)
+local cStroke = Instance.new("UIStroke", chatBox) cStroke.Color = PINK cStroke.Transparency = 0.4
+local scroll = Instance.new("ScrollingFrame", chatBox)
+scroll.Name = "Messages" scroll.Size = UDim2.new(0.94, 0, 0.72, 0) scroll.Position = UDim2.new(0.03, 0, 0.04, 0)
+scroll.BackgroundTransparency = 1 scroll.ScrollBarThickness = 4 scroll.CanvasSize = UDim2.new(0, 0, 0, 0) scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+Instance.new("UIListLayout", scroll).Padding = UDim.new(0, 4)
+local input = Instance.new("TextBox", chatBox)
+input.Name = "InputBox" input.Size = UDim2.new(0.74, 0, 0.18, 0) input.Position = UDim2.new(0.03, 0, 0.79, 0)
+input.BackgroundColor3 = Color3.fromRGB(28, 32, 42) input.PlaceholderText = "Написать в чат..." input.Text = ""
+input.Font = Enum.Font.Gotham input.TextSize = 14 input.TextColor3 = Color3.fromRGB(255, 255, 255) input.ClearTextOnFocus = false
+Instance.new("UICorner", input).CornerRadius = UDim.new(0, 8)
+local sendBtn = Instance.new("TextButton", chatBox)
+sendBtn.Name = "SendBtn" sendBtn.Size = UDim2.new(0.18, 0, 0.18, 0) sendBtn.Position = UDim2.new(0.79, 0, 0.79, 0)
+sendBtn.BackgroundColor3 = PINK sendBtn.Text = ">" sendBtn.Font = Enum.Font.GothamBlack sendBtn.TextSize = 16 sendBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+Instance.new("UICorner", sendBtn).CornerRadius = UDim.new(0, 8)
+local clientChat = Instance.new("LocalScript", chatBox)
+clientChat.Source = [[
+local remote = game:GetService("ReplicatedStorage"):WaitForChild("SquidChatEvent")
+local frame = script.Parent
+local scroll = frame:WaitForChild("Messages")
+local input = frame:WaitForChild("InputBox")
+local sendBtn = frame:WaitForChild("SendBtn")
+local function sendMsg()
+local txt = input.Text
+if txt and txt:gsub("%s+", "") ~= "" then
+remote:FireServer(txt:sub(1, 120))
+input.Text = ""
+end
+end
+sendBtn.MouseButton1Click:Connect(sendMsg)
+input.FocusLost:Connect(function(ep) if ep then sendMsg() end end)
+remote.OnClientEvent:Connect(function(senderName, text)
+local lbl = Instance.new("TextLabel", scroll)
+lbl.Size = UDim2.new(1, -6, 0, 0) lbl.AutomaticSize = Enum.AutomaticSize.Y lbl.BackgroundTransparency = 1
+lbl.TextWrapped = true lbl.TextXAlignment = Enum.TextXAlignment.Left
+lbl.Font = Enum.Font.GothamSemibold lbl.TextSize = 13 lbl.TextColor3 = Color3.fromRGB(245, 245, 250)
+lbl.Text = "[" .. senderName .. "]: " .. text
+task.wait()
+scroll.CanvasPosition = Vector2.new(0, scroll.AbsoluteCanvasSize.Y)
+end)
+]]
 
-### Часть 2: Живые боты-игроки, Охранники, Стамина (20 сек без цифр) и Чат
-Сразу после первой части вставь этот второй блок в Command Bar и нажми **Enter**, затем нажми **▶ Play**:
+---
+
+### Шаг 3. Код для `2_GameLogic` (`ServerScriptService`)
+Вставь этот код внутрь скрипта `2_GameLogic`:
 
 	```lua
-local StarterPlayer = game:GetService("StarterPlayer")
-local StarterGui = game:GetService("StarterGui")
-local ServerScriptService = game:GetService("ServerScriptService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local Debris = game:GetService("Debris")
 
-local PINK = Color3.fromRGB(237, 27, 118)
+local worldRoot = workspace:WaitForChild("SquidAllStages")
+local dormFolder = worldRoot:WaitForChild("Dormitory")
+local doorLeft = dormFolder:WaitForChild("AutoDoorL")
+local doorRight = dormFolder:WaitForChild("AutoDoorR")
+local doorSensor = dormFolder:WaitForChild("DoorSensor")
+local knifePrompt = dormFolder:WaitForChild("KnifeDispenser"):WaitForChild("ProximityPrompt")
+local foodPrompt = dormFolder:WaitForChild("FoodDispenser"):WaitForChild("ProximityPrompt")
+
+local rlglFolder = worldRoot:WaitForChild("Stage1_RedLight")
+local turretsFolder = rlglFolder:WaitForChild("WallTurrets")
+local dollHead = rlglFolder:WaitForChild("YoungHeeDoll"):WaitForChild("DollHead")
+local eyeL = dollHead:WaitForChild("EyeL")
+local eyeR = dollHead:WaitForChild("EyeR")
+local statusLight = rlglFolder:WaitForChild("StatusLight")
+
+local glassFolder = worldRoot:WaitForChild("Stage4_GlassBridge"):WaitForChild("GlassPanes")
+local botsFolder = worldRoot:WaitForChild("PlayerBots")
+local guardsFolder = worldRoot:WaitForChild("Guards")
+local cpsFolder = worldRoot:WaitForChild("Checkpoints")
+local winPad = worldRoot:WaitForChild("Stage5_FinalSquid"):WaitForChild("WinTrigger")
+
+local chatRemote = ReplicatedStorage:WaitForChild("SquidChatEvent")
+local ctrlRemote = ReplicatedStorage:WaitForChild("GameControlEvent")
+local timerRemote = ReplicatedStorage:WaitForChild("TimerUpdateEvent")
+local staminaRemote = ReplicatedStorage:WaitForChild("RestoreStaminaEvent")
+
 local TEAL = Color3.fromRGB(36, 159, 156)
+local PINK = Color3.fromRGB(237, 27, 118)
 
--- 1. КЛИЕНТ: СТАМИНА 20 СЕК БЕЗ ЦИФР И ПЛАВНЫЕ АНИМАЦИИ
-local charScripts = StarterPlayer:WaitForChild("StarterCharacterScripts")
-if charScripts:FindFirstChild("SprintAndAnim") then
-	charScripts.SprintAndAnim:Destroy()
+-- 1. ВЫДАЧА БОЕВОГО НОЖА И ЕДЫ ЗА СТОЛОМ
+local function giveKnife(player)
+	if player.Backpack:FindFirstChild("Боевой Нож") or (player.Character and player.Character:FindFirstChild("Боевой Нож")) then return end
+	local tool = Instance.new("Tool")
+	tool.Name = "Боевой Нож"
+	tool.GripPos = Vector3.new(0, -0.4, 0.2)
+
+	local handle = Instance.new("Part")
+	handle.Name = "Handle" handle.Size = Vector3.new(0.28, 0.85, 0.32)
+	handle.Color = Color3.fromRGB(20, 22, 28) handle.Material = Enum.Material.Leather
+	handle.Parent = tool
+
+	local blade = Instance.new("Part")
+	blade.Name = "Blade" blade.Size = Vector3.new(0.1, 1.8, 0.26)
+	blade.Color = Color3.fromRGB(215, 225, 238) blade.Material = Enum.Material.Metal blade.Reflectance = 0.7
+	blade.CFrame = handle.CFrame * CFrame.new(0, 1.3, 0)
+	blade.CanCollide = false blade.Parent = tool
+
+	local wc = Instance.new("WeldConstraint", blade) wc.Part0 = handle wc.Part1 = blade
+
+	local slashDb = false
+	tool.Activated:Connect(function()
+		if slashDb then return end
+		slashDb = true
+		local anim = Instance.new("StringValue", tool) anim.Name = "toolanim" anim.Value = "Slash"
+		local snd = Instance.new("Sound", handle) snd.SoundId = "rbxassetid://12222216" snd.Volume = 0.8 snd:Play()
+		Debris:AddItem(snd, 1.5)
+		task.wait(0.45)
+		slashDb = false
+	end)
+
+	blade.Touched:Connect(function(hit)
+		if not slashDb then return end
+		local hum = hit.Parent and hit.Parent:FindFirstChild("Humanoid")
+		if hum and hit.Parent ~= tool.Parent and hum.Health > 0 then
+			hum:TakeDamage(35)
+		end
+	end)
+
+	tool.Parent = player.Backpack
 end
 
-local moveScript = Instance.new("LocalScript")
-moveScript.Name = "SprintAndAnim"
-moveScript.Source = [[
-	local Players = game:GetService("Players")
-	local UIS = game:GetService("UserInputService")
-	local RunService = game:GetService("RunService")
+local function giveFood(player)
+	if player.Backpack:FindFirstChild("Ланч-бокс") or (player.Character and player.Character:FindFirstChild("Ланч-бокс")) then return end
+	local tool = Instance.new("Tool")
+	tool.Name = "Ланч-бокс"
+	local handle = Instance.new("Part")
+	handle.Name = "Handle" handle.Size = Vector3.new(1.4, 0.55, 1.1)
+	handle.Color = Color3.fromRGB(235, 185, 95) handle.Material = Enum.Material.WoodPlanks
+	handle.Parent = tool
 
-	local player = Players.LocalPlayer
-	local char = script.Parent
-	local hum = char:WaitForChild("Humanoid")
-	local hrp = char:WaitForChild("HumanoidRootPart")
-	local cam = workspace.CurrentCamera
-
-	hum.UseJumpPower = true
-	hum.JumpPower = 56
-
-	local animate = char:FindFirstChild("Animate")
-	if animate then
-		if animate:FindFirstChild("run") and animate.run:FindFirstChild("RunAnim") then
-			animate.run.RunAnim.AnimationId = "rbxassetid://913376220"
+	tool.Activated:Connect(function()
+		local char = tool.Parent
+		local hum = char and char:FindFirstChild("Humanoid")
+		if hum and hum.Health > 0 then
+			hum.Health = math.min(hum.MaxHealth, hum.Health + 45)
+			staminaRemote:FireClient(player)
+			local snd = Instance.new("Sound", handle) snd.SoundId = "rbxassetid://12221967" snd.Volume = 0.8 snd:Play()
+			task.wait(0.3)
+			tool:Destroy()
 		end
-		if animate:FindFirstChild("walk") and animate.walk:FindFirstChild("WalkAnim") then
-			animate.walk.WalkAnim.AnimationId = "rbxassetid://913402848"
+	end)
+	tool.Parent = player.Backpack
+end
+knifePrompt.Triggered:Connect(giveKnife)
+foodPrompt.Triggered:Connect(giveFood)
+-- 2. АВТОМАТИЧЕСКИЕ ДВЕРИ ИЗ ОБЩЕЖИТИЯ НА ПЕРВУЮ ИГРУ
+local doorOpen = false
+local closedL, closedR = doorLeft.CFrame, doorRight.CFrame
+local openL, openR = closedL * CFrame.new(-15, 0, 0), closedR * CFrame.new(15, 0, 0)
+local function setDoorState(open)
+	if doorOpen == open then return end
+	doorOpen = open
+	local info = TweenInfo.new(0.85, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	TweenService:Create(doorLeft, info, {CFrame = open and openL or closedL}):Play()
+	TweenService:Create(doorRight, info, {CFrame = open and openR or closedR}):Play()
+	local snd = Instance.new("Sound", doorLeft) snd.SoundId = "rbxassetid://9114127078" snd.Volume = 0.7 snd:Play()
+	Debris:AddItem(snd, 2)
+end
+task.spawn(function()
+	while worldRoot.Parent do
+		task.wait(0.25)
+		local near = false
+		for _, pl in ipairs(Players:GetPlayers()) do
+			local hrp = pl.Character and pl.Character:FindFirstChild("HumanoidRootPart")
+			if hrp and (hrp.Position - doorSensor.Position).Magnitude < 24 then
+				near = true
+				break
+			end
 		end
-		if animate:FindFirstChild("jump") and animate.jump:FindFirstChild("JumpAnim") then
-			animate.jump.JumpAnim.AnimationId = "rbxassetid://507765000"
-		end
-		if animate:FindFirstChild("idle") and animate.idle:FindFirstChild("Animation1") then
-			animate.idle.Animation1.AnimationId = "rbxassetid://507766666"
+		setDoorState(near)
+	end
+end)
+-- 3. РАССТРЕЛ ИЗ ТУРЕЛЕЙ В СТЕНАХ + ТАЙМЕР 2 МИНУТЫ (120 СЕК)
+local function turretShootTarget(targetHrp, targetHum)
+	if not targetHrp or not targetHum or targetHum.Health <= 0 then return end
+	for _, turret in ipairs(turretsFolder:GetChildren()) do
+		local head = turret:FindFirstChild("TurretHead")
+		if head and (head.Position - targetHrp.Position).Magnitude < 95 then
+			head.CFrame = CFrame.lookAt(head.Position, targetHrp.Position)
+			local beam = Instance.new("Part", workspace)
+			beam.Anchored = true beam.CanCollide = false
+			beam.Material = Enum.Material.Neon beam.Color = Color3.fromRGB(255, 65, 35)
+			local dist = (head.Position - targetHrp.Position).Magnitude
+			beam.Size = Vector3.new(0.25, 0.25, dist)
+			beam.CFrame = CFrame.lookAt(head.Position, targetHrp.Position) * CFrame.new(0, 0, -dist / 2)
+			Debris:AddItem(beam, 0.18)
+			local snd = Instance.new("Sound", head)
+			snd.SoundId = "rbxassetid://1905367471" snd.Volume = 0.8 snd:Play()
+			Debris:AddItem(snd, 1.5)
 		end
 	end
-
-	local MAX_STAMINA = 20
-	local stamina = MAX_STAMINA
-	local exhausted = false
-
-	local pGui = player:WaitForChild("PlayerGui")
-	if pGui:FindFirstChild("StaminaUI") then
-		pGui.StaminaUI:Destroy()
+	targetHum.Health = 0
+end
+local roundTime = 120 -- 2 МИНУТЫ НА ПРОХОЖДЕНИЕ ПЕРВОЙ ИГРЫ!
+local isRed = false
+task.spawn(function()
+	while worldRoot.Parent do
+		isRed = false
+		statusLight.Color = Color3.fromRGB(45, 235, 110)
+		eyeL.Color = Color3.fromRGB(20, 20, 25)
+		eyeR.Color = Color3.fromRGB(20, 20, 25)
+		dollHead.CFrame = CFrame.new(0, 38.0, -100) * CFrame.Angles(0, math.rad(180), 0)
+		for i = 1, 4 do
+			roundTime = math.max(0, roundTime - 1)
+			timerRemote:FireAllClients(roundTime, isRed)
+			task.wait(1)
+		end
+		isRed = true
+		statusLight.Color = Color3.fromRGB(255, 30, 30)
+		eyeL.Color = Color3.fromRGB(255, 25, 25)
+		eyeR.Color = Color3.fromRGB(255, 25, 25)
+		dollHead.CFrame = CFrame.new(0, 38.0, -100)
+		for step = 1, 15 do
+			task.wait(0.2)
+			if step % 5 == 0 then
+				roundTime = math.max(0, roundTime - 1)
+				timerRemote:FireAllClients(roundTime, isRed)
+			end
+			for _, pl in ipairs(Players:GetPlayers()) do
+				local char = pl.Character
+				local hrp = char and char:FindFirstChild("HumanoidRootPart")
+				local hum = char and char:FindFirstChild("Humanoid")
+				if hrp and hum and hum.Health > 0 then
+					if hrp.Position.Z < 52 and hrp.Position.Z > -90 and hrp.AssemblyLinearVelocity.Magnitude > 2.2 then
+						turretShootTarget(hrp, hum)
+					end
+				end
+			end
+		end
+		if roundTime <= 0 then
+			for _, pl in ipairs(Players:GetPlayers()) do
+				local char = pl.Character
+				local hrp = char and char:FindFirstChild("HumanoidRootPart")
+				local hum = char and char:FindFirstChild("Humanoid")
+				if hrp and hum and hum.Health > 0 and hrp.Position.Z < 55 and hrp.Position.Z > -90 then
+					turretShootTarget(hrp, hum)
+				end
+			end
+			task.wait(2)
+			roundTime = 120
+		end
 	end
+end)
+-- 4. ОХРАННИКИ И ЖИВЫЕ БОТЫ
+local function createAvatarRig(name, cframe, isGuard, labelText, parentFolder)
+	local model = Instance.new("Model")
+	model.Name = name
+	local skins = {Color3.fromRGB(245, 205, 175), Color3.fromRGB(225, 180, 145), Color3.fromRGB(185, 135, 100)}
+	local skinCol = isGuard and Color3.fromRGB(15, 15, 18) or skins[math.random(1, #skins)]
+	local suitCol = isGuard and PINK or TEAL
+	local function makeLimb(n, sz, col, mat)
+		local p = Instance.new("Part")
+		p.Name = n p.Size = sz p.Color = col
+		p.Material = mat or Enum.Material.SmoothPlastic
+		p.CanCollide = (n == "Torso") p.CastShadow = true
+		p.Parent = model
+		return p
+	end
+	local hrp = makeLimb("HumanoidRootPart", Vector3.new(2, 2, 1), suitCol)
+	hrp.Transparency = 1 hrp.CanCollide = false
+	local torso = makeLimb("Torso", Vector3.new(2, 2, 1), suitCol, Enum.Material.Fabric)
+	local head = makeLimb("Head", Vector3.new(1.2, 1.2, 1.2), skinCol, Enum.Material.SmoothPlastic)
+	local hMesh = Instance.new("SpecialMesh", head)
+	hMesh.MeshType = Enum.MeshType.Head hMesh.Scale = Vector3.new(1.25, 1.25, 1.25)
+	local lArm = makeLimb("Left Arm", Vector3.new(1, 2, 1), suitCol, Enum.Material.Fabric)
+	local rArm = makeLimb("Right Arm", Vector3.new(1, 2, 1), suitCol, Enum.Material.Fabric)
+	local lLeg = makeLimb("Left Leg", Vector3.new(1, 2, 1), suitCol, Enum.Material.Fabric)
+	local rLeg = makeLimb("Right Leg", Vector3.new(1, 2, 1), suitCol, Enum.Material.Fabric)
+	local function joint(n, p0, p1, c0, c1)
+		local m = Instance.new("Motor6D", p0)
+		m.Name = n m.Part0 = p0 m.Part1 = p1 m.C0 = c0 m.C1 = c1
+	end
+	joint("RootJoint", hrp, torso, CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), math.rad(180), 0), CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), math.rad(180), 0))
+	joint("Neck", torso, head, CFrame.new(0, 1, 0) * CFrame.Angles(math.rad(-90), math.rad(180), 0), CFrame.new(0, -0.5, 0) * CFrame.Angles(math.rad(-90), math.rad(180), 0))
+	joint("Left Shoulder", torso, lArm, CFrame.new(-1, 0.5, 0) * CFrame.Angles(0, math.rad(-90), 0), CFrame.new(0.5, 0.5, 0) * CFrame.Angles(0, math.rad(-90), 0))
+	joint("Right Shoulder", torso, rArm, CFrame.new(1, 0.5, 0) * CFrame.Angles(0, math.rad(90), 0), CFrame.new(-0.5, 0.5, 0) * CFrame.Angles(0, math.rad(90), 0))
+	joint("Left Hip", torso, lLeg, CFrame.new(-1, -1, 0) * CFrame.Angles(0, math.rad(-90), 0), CFrame.new(-0.5, 1, 0) * CFrame.Angles(0, math.rad(-90), 0))
+	joint("Right Hip", torso, rLeg, CFrame.new(1, -1, 0) * CFrame.Angles(0, math.rad(90), 0), CFrame.new(0.5, 1, 0) * CFrame.Angles(0, math.rad(90), 0))
+	local hum = Instance.new("Humanoid", model)
+	hum.UseJumpPower = true hum.JumpPower = 56 hum.WalkSpeed = 16
+	if isGuard then
+		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		local sGui = Instance.new("SurfaceGui", head) sGui.Face = Enum.NormalId.Front
+		local lbl = Instance.new("TextLabel", sGui)
+		lbl.Size = UDim2.new(1, 0, 1, 0) lbl.BackgroundTransparency = 1
+		lbl.Text = labelText lbl.Font = Enum.Font.GothamBlack lbl.TextSize = 68 lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+		local gun = Instance.new("Part", model)
+		gun.Name = "MP5" gun.Size = Vector3.new(0.28, 0.5, 2.2) gun.Color = Color3.fromRGB(20, 22, 28) gun.Material = Enum.Material.Metal gun.CanCollide = false
+		gun.CFrame = torso.CFrame * CFrame.new(0.3, -0.1, -0.75) * CFrame.Angles(0, math.rad(45), 0)
+		local weld = Instance.new("WeldConstraint", gun) weld.Part0 = torso weld.Part1 = gun
+	else
+		hum.DisplayName = "Участник " .. labelText
+		local bGui = Instance.new("SurfaceGui", torso) bGui.Face = Enum.NormalId.Back
+		local lbl = Instance.new("TextLabel", bGui)
+		lbl.Size = UDim2.new(1, 0, 1, 0) lbl.BackgroundTransparency = 1
+		lbl.Text = labelText lbl.Font = Enum.Font.GothamBlack lbl.TextSize = 52 lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+	end
+	model.PrimaryPart = hrp
+	model:PivotTo(cframe)
+	model.Parent = parentFolder
+	return model
+end
+local guardSpawns = {
+	{cf = CFrame.new(-7, 6.5, 96), sym = "○"},
+	{cf = CFrame.new(7, 6.5, 96), sym = "△"},
+	{cf = CFrame.new(-21, 6.5, 65) * CFrame.Angles(0, math.rad(165), 0), sym = "□"},
+	{cf = CFrame.new(21, 6.5, 65) * CFrame.Angles(0, math.rad(-165), 0), sym = "□"},
+	{cf = CFrame.new(-16, 6.5, -96), sym = "○"},
+	{cf = CFrame.new(16, 6.5, -96), sym = "○"},
+	{cf = CFrame.new(-22, 6.5, -124), sym = "△"},
+	{cf = CFrame.new(22, 6.5, -124), sym = "△"},
+	{cf = CFrame.new(-22, 6.5, -264), sym = "○"},
+	{cf = CFrame.new(22, 6.5, -264), sym = "○"},
+	{cf = CFrame.new(-22, 6.5, -412), sym = "□"},
+	{cf = CFrame.new(22, 6.5, -412), sym = "□"},
+	{cf = CFrame.new(-32, 6.5, -765), sym = "□"},
+	{cf = CFrame.new(32, 6.5, -765), sym = "□"}
+}
+for idx, g in ipairs(guardSpawns) do
+	local guardRig = createAvatarRig("Guard_" .. idx, g.cf, true, g.sym, guardsFolder)
+	local gHrp = guardRig:FindFirstChild("HumanoidRootPart")
+	if gHrp then
+		gHrp.Anchored = true
+		task.spawn(function()
+			while guardRig.Parent do
+				task.wait(0.15)
+				local nearest, dist = nil, 65
+				for _, pl in ipairs(Players:GetPlayers()) do
+					local pHrp = pl.Character and pl.Character:FindFirstChild("HumanoidRootPart")
+					if pHrp then
+						local d = (pHrp.Position - gHrp.Position).Magnitude
+						if d < dist then dist = d nearest = pHrp end
+					end
+				end
+				if nearest then
+					local lookPos = Vector3.new(nearest.Position.X, gHrp.Position.Y, nearest.Position.Z)
+					gHrp.CFrame = gHrp.CFrame:Lerp(CFrame.lookAt(gHrp.Position, lookPos), 0.25)
+				end
+			end
+		end)
+	end
+end
+local function getGlassPane(row, side)
+	for _, p in ipairs(glassFolder:GetChildren()) do
+		if p.Name == "GlassPane" and p:GetAttribute("Row") == row and p:GetAttribute("Side") == side then return p end
+	end
+	return nil
+end
+local function rebuildGlass()
+	for r = 1, 18 do
+		local safeSide = math.random(1, 2)
+		for s = 1, 2 do
+			local p = getGlassPane(r, s)
+			if p then
+				p:SetAttribute("IsSafe", s == safeSide)
+				p:SetAttribute("Broken", false)
+				p.Transparency = 0.38
+				p.CanCollide = true
+				for _, ch in ipairs(p:GetChildren()) do
+					if ch:IsA("BasePart") and ch.Name ~= "Sensor" then ch.Transparency = 0 end
+				end
+			end
+		end
+	end
+end
+local function spawnAIBots()
+	botsFolder:ClearAllChildren()
+	local botNumbers = {"067", "218", "101", "199", "240", "001"}
+	for idx, numStr in ipairs(botNumbers) do
+		task.spawn(function()
+			task.wait((idx - 1) * 1.8)
+			local bot = createAvatarRig("Player_" .. numStr, CFrame.new(math.random(-12, 12), 6.5, -412), false, numStr, botsFolder)
+			local hum = bot:WaitForChild("Humanoid")
+			local hrp = bot:WaitForChild("HumanoidRootPart")
+			local lSh = bot.Torso:FindFirstChild("Left Shoulder")
+			local rSh = bot.Torso:FindFirstChild("Right Shoulder")
+			local lHp = bot.Torso:FindFirstChild("Left Hip")
+			local rHp = bot.Torso:FindFirstChild("Right Hip")
+			local origLSh, origRSh = lSh.C0, rSh.C0
+			local origLHp, origRHp = lHp.C0, rHp.C0
+			task.spawn(function()
+				local t = 0
+				while bot.Parent and hum.Health > 0 do
+					local dt = task.wait(0.04)
+					if hrp.AssemblyLinearVelocity.Magnitude > 1 then
+						t = t + dt * 10
+						local swing = math.sin(t) * 0.65
+						lSh.C0 = origLSh * CFrame.Angles(0, 0, swing)
+						rSh.C0 = origRSh * CFrame.Angles(0, 0, swing)
+						lHp.C0 = origLHp * CFrame.Angles(0, 0, -swing)
+						rHp.C0 = origRHp * CFrame.Angles(0, 0, -swing)
+					else
+						lSh.C0 = origLSh rSh.C0 = origRSh lHp.C0 = origLHp rHp.C0 = origRHp
+					end
+					if hrp.Position.Y < -25 then
+						hum.Health = 0
+						task.wait(1.5)
+						if bot.Parent then bot:Destroy() end
+					end
+				end
+			end)
+			for row = 1, 18 do
+				if not bot.Parent or hum.Health <= 0 then break end
+				task.wait(math.random(3, 7) / 10)
+				local p1, p2 = getGlassPane(row, 1), getGlassPane(row, 2)
+				local chosenSide = math.random(1, 2)
+				if p1 and p1:GetAttribute("Broken") then chosenSide = 2 end
+				if p2 and p2:GetAttribute("Broken") then chosenSide = 1 end
+				local targetPane = (chosenSide == 1) and p1 or p2
+				if targetPane and bot.Parent and hum.Health > 0 then
+					hum:MoveTo(targetPane.Position + Vector3.new(0, 1, 0))
+					task.wait(0.08)
+					hum.Jump = true
+					hum.MoveToFinished:Wait()
+				end
+			end
+			if bot.Parent and hum.Health > 0 then
+				hum:MoveTo(Vector3.new(0, 4, -770))
+				hum.Jump = true
+				task.wait(3)
+				if bot.Parent then bot:Destroy() end
+			end
+		end)
+	end
+end
+ctrlRemote.OnServerEvent:Connect(function(_, action)
+	if action == "ResetBridge" then rebuildGlass() elseif action == "SpawnBots" then spawnAIBots() end
+end)
+chatRemote.OnServerEvent:Connect(function(player, msg)
+	if type(msg) == "string" and #msg > 0 then chatRemote:FireAllClients(player.Name, msg:sub(1, 120)) end
+end)
+local savedCP = {}
+for _, cp in ipairs(cpsFolder:GetChildren()) do
+	cp.Touched:Connect(function(hit)
+		local p = Players:GetPlayerFromCharacter(hit.Parent)
+		if p and p:FindFirstChild("leaderstats") then
+			local stageNum = tonumber(cp.Name)
+			if stageNum and stageNum > p.leaderstats.Stage.Value then
+				p.leaderstats.Stage.Value = stageNum
+				savedCP[p] = cp.CFrame + Vector3.new(0, 4, 0)
+			end
+		end
+	end)
+end
+local winDb = {}
+winPad.Touched:Connect(function(hit)
+	local p = Players:GetPlayerFromCharacter(hit.Parent)
+	if p and not winDb[p] and p:FindFirstChild("leaderstats") then
+		winDb[p] = true
+		p.leaderstats.Wins.Value += 1
+		p.leaderstats.Stage.Value = 1
+		savedCP[p] = nil
+		local hrp = hit.Parent:FindFirstChild("HumanoidRootPart")
+		if hrp then hrp.CFrame = CFrame.new(0, 8, 125) end
+		rebuildGlass()
+		task.wait(2)
+		winDb[p] = nil
+	end
+end)
+Players.PlayerAdded:Connect(function(p)
+	local ls = Instance.new("Folder", p) ls.Name = "leaderstats"
+	local st = Instance.new("IntValue", ls) st.Name = "Stage" st.Value = 1
+	local wn = Instance.new("IntValue", ls) wn.Name = "Wins" wn.Value = 0
+	p.CharacterAdded:Connect(function(c)
+		local hrp = c:WaitForChild("HumanoidRootPart")
+		local hum = c:WaitForChild("Humanoid")
+		task.wait(0.15)
+		if savedCP[p] then
+			hrp.CFrame = savedCP[p]
+		else
+			hrp.CFrame = CFrame.new(math.random(-14, 14), 8, 128)
+		end
+		local bc = c:FindFirstChildOfClass("BodyColors")
+		if bc then bc.TorsoColor3 = TEAL bc.LeftLegColor3 = TEAL bc.RightLegColor3 = TEAL end
+		task.spawn(function()
+			while c.Parent and hum.Health > 0 do
+				task.wait(0.2)
+				if hrp.Position.Y < -35 then hum.Health = 0 end
+			end
+		end)
+	end)
+end)
+task.delay(2, spawnAIBots)
 
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "StaminaUI"
-	gui.ResetOnSpawn = false
-	gui.Parent = pGui
+---
 
-	local bg = Instance.new("Frame")
-	bg.Size = UDim2.new(0, 310, 0, 14)
-	bg.Position = UDim2.new(0.5, -155, 0.92, 0)
-	bg.BackgroundColor3 = Color3.fromRGB(18, 20, 28)
-	bg.BorderSizePixel = 0
-	bg.Parent = gui
+### Шаг 4. Код для `3_BlackoutMovement` (`StarterPlayer → StarterCharacterScripts`)
+Вставь этот код внутрь локального скрипта `3_BlackoutMovement` — он добавляет **реалистичную камеру (покачивание при шаге/беге, наклон при поворотах, плавный FOV), паркур-перепрыгивание препятствий на `Space` вблизи барьера, подкат на `C` и стамину на 20 секунд без цифр**:
 
-	local cornerBg = Instance.new("UICorner")
-	cornerBg.CornerRadius = UDim.new(1, 0)
-	cornerBg.Parent = bg
+	```lua
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = Color3.fromRGB(237, 27, 118)
-	stroke.Thickness = 1.8
-	stroke.Parent = bg
+local player = Players.LocalPlayer
+local char = script.Parent
+local hum = char:WaitForChild("Humanoid")
+local hrp = char:WaitForChild("HumanoidRootPart")
+local cam = workspace.CurrentCamera
 
-	local bar = Instance.new("Frame")
-	bar.Size = UDim2.new(1, 0, 1, 0)
-	bar.BackgroundColor3 = Color3.fromRGB(36, 159, 156)
-	bar.BorderSizePixel = 0
-	bar.Parent = bg
+hum.UseJumpPower = true
+hum.JumpPower = 56
 
-	local cornerBar = Instance.new("UICorner")
-	cornerBar.CornerRadius = UDim.new(1, 0)
-	cornerBar.Parent = bar
+-- Реалистичные анимации
+local animate = char:FindFirstChild("Animate")
+if animate then
+	if animate:FindFirstChild("run") and animate.run:FindFirstChild("RunAnim") then animate.run.RunAnim.AnimationId = "rbxassetid://913376220" end
+	if animate:FindFirstChild("walk") and animate.walk:FindFirstChild("WalkAnim") then animate.walk.WalkAnim.AnimationId = "rbxassetid://913402848" end
+	if animate:FindFirstChild("jump") and animate.jump:FindFirstChild("JumpAnim") then animate.jump.JumpAnim.AnimationId = "rbxassetid://507765000" end
+	if animate:FindFirstChild("idle") and animate.idle:FindFirstChild("Animation1") then animate.idle.Animation1.AnimationId = "rbxassetid://507766666" end
+end
 
-	local rootJoint = char:FindFirstChild("LowerTorso") and char.LowerTorso:FindFirstChild("Root") or hrp:FindFirstChild("RootJoint")
-	local origC0 = rootJoint and rootJoint.C0
+-- Полоска стамины (20 секунд, без цифр)
+local MAX_STAMINA = 20
+local stamina = MAX_STAMINA
+local exhausted = false
 
-	RunService.Heartbeat:Connect(function(dt)
-		local shiftHeld = UIS:IsKeyDown(Enum.KeyCode.LeftShift) or UIS:IsKeyDown(Enum.KeyCode.RightShift)
-		local moving = hum.MoveDirection.Magnitude > 0.05
-		local isRunning = shiftHeld and moving and stamina > 0 and not exhausted
+local pGui = player:WaitForChild("PlayerGui")
+if pGui:FindFirstChild("StaminaUI") then pGui.StaminaUI:Destroy() end
 
+local gui = Instance.new("ScreenGui", pGui)
+gui.Name = "StaminaUI"
+gui.ResetOnSpawn = false
+
+local bg = Instance.new("Frame", gui)
+bg.Size = UDim2.new(0, 310, 0, 14)
+bg.Position = UDim2.new(0.5, -155, 0.92, 0)
+bg.BackgroundColor3 = Color3.fromRGB(18, 20, 28)
+bg.BorderSizePixel = 0
+Instance.new("UICorner", bg).CornerRadius = UDim.new(1, 0)
+
+local stroke = Instance.new("UIStroke", bg)
+stroke.Color = Color3.fromRGB(237, 27, 118)
+stroke.Thickness = 1.8
+
+local bar = Instance.new("Frame", bg)
+bar.Size = UDim2.new(1, 0, 1, 0)
+bar.BackgroundColor3 = Color3.fromRGB(36, 159, 156)
+bar.BorderSizePixel = 0
+Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+
+local restoreRemote = ReplicatedStorage:FindFirstChild("RestoreStaminaEvent")
+if restoreRemote then
+	restoreRemote.OnClientEvent:Connect(function()
+		stamina = MAX_STAMINA
+		exhausted = false
+	end)
+end
+
+-- Паркур-перепрыгивание препятствий (Vault) и подкат (Slide на клавишу C) как в Blackout Revival
+local sliding = false
+local vaultCooldown = false
+
+local function tryParkourVault()
+	if vaultCooldown or sliding then return end
+	local params = RaycastParams.new()
+	params.FilterDescendantsInstances = {char}
+	params.FilterType = Enum.RaycastFilterType.Exclude
+
+	local hit = workspace:Raycast(hrp.Position, hrp.CFrame.LookVector * 4.5, params)
+	if hit and hit.Instance and hit.Instance.Size.Y <= 6.5 then
+		vaultCooldown = true
+		stamina = math.max(0, stamina - 1.2)
+		local bv = Instance.new("BodyVelocity", hrp)
+		bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+		bv.Velocity = hrp.CFrame.LookVector * 24 + Vector3.new(0, 26, 0)
+		task.delay(0.22, function()
+			bv:Destroy()
+		end)
+		task.delay(0.65, function()
+			vaultCooldown = false
+		end)
+	end
+end
+
+local function trySlide()
+	if sliding or exhausted or stamina < 2 then return end
+	if hum.MoveDirection.Magnitude < 0.1 then return end
+	sliding = true
+	stamina = math.max(0, stamina - 2.0)
+
+	local bv = Instance.new("BodyVelocity", hrp)
+	bv.MaxForce = Vector3.new(1e5, 0, 1e5)
+	bv.Velocity = hrp.CFrame.LookVector * 36
+	hum.HipHeight = 0.2
+
+	task.delay(0.45, function()
+		bv:Destroy()
+		hum.HipHeight = 2.0
+		sliding = false
+	end)
+end
+
+UIS.InputBegan:Connect(function(input, gp)
+	if gp then return end
+	if input.KeyCode == Enum.KeyCode.Space then
+		tryParkourVault()
+	elseif input.KeyCode == Enum.KeyCode.C or input.KeyCode == Enum.KeyCode.LeftControl then
+		trySlide()
+	end
+end)
+
+-- Реалистичная физика корпуса и камера (покачивание при шаге/беге + наклон при поворотах)
+local rootJoint = char:FindFirstChild("LowerTorso") and char.LowerTorso:FindFirstChild("Root") or hrp:FindFirstChild("RootJoint")
+local origC0 = rootJoint and rootJoint.C0
+local bobTimer = 0
+local currentRoll = 0
+
+RunService.RenderStepped:Connect(function(dt)
+	local shiftHeld = UIS:IsKeyDown(Enum.KeyCode.LeftShift) or UIS:IsKeyDown(Enum.KeyCode.RightShift)
+	local moving = hum.MoveDirection.Magnitude > 0.05
+	local isRunning = shiftHeld and moving and stamina > 0 and not exhausted and not sliding
+
+	if not sliding then
 		if isRunning then
 			hum.WalkSpeed = 28
 			stamina = math.max(0, stamina - dt)
@@ -484,7 +1055,7 @@ moveScript.Source = [[
 				stamina = 0
 				exhausted = true
 			end
-			cam.FieldOfView = cam.FieldOfView + (80 - cam.FieldOfView) * math.min(1, dt * 8)
+			cam.FieldOfView = cam.FieldOfView + (82 - cam.FieldOfView) * math.min(1, dt * 8)
 		else
 			hum.WalkSpeed = 16
 			stamina = math.min(MAX_STAMINA, stamina + dt * 2.5)
@@ -493,534 +1064,32 @@ moveScript.Source = [[
 			end
 			cam.FieldOfView = cam.FieldOfView + (70 - cam.FieldOfView) * math.min(1, dt * 8)
 		end
-
-		if rootJoint and origC0 then
-			local targetAngle = isRunning and math.rad(-14) or (moving and math.rad(-4) or 0)
-			rootJoint.C0 = rootJoint.C0:Lerp(origC0 * CFrame.Angles(targetAngle, 0, 0), math.min(1, dt * 10))
-		end
-
-		bar.Size = UDim2.new(math.clamp(stamina / MAX_STAMINA, 0, 1), 0, 1, 0)
-		bar.BackgroundColor3 = exhausted and Color3.fromRGB(237, 27, 118) or Color3.fromRGB(36, 159, 156)
-	end)
-]]
-moveScript.Parent = charScripts
-
--- 2. HUD УПРАВЛЕНИЯ И ВСТРОЕННЫЙ ЧАТ ДЛЯ ДРУЗЕЙ
-if ReplicatedStorage:FindFirstChild("SquidChatEvent") then
-	ReplicatedStorage.SquidChatEvent:Destroy()
-end
-local chatEvent = Instance.new("RemoteEvent")
-chatEvent.Name = "SquidChatEvent"
-chatEvent.Parent = ReplicatedStorage
-
-if ReplicatedStorage:FindFirstChild("GameControlEvent") then
-	ReplicatedStorage.GameControlEvent:Destroy()
-end
-local ctrlEvent = Instance.new("RemoteEvent")
-ctrlEvent.Name = "GameControlEvent"
-ctrlEvent.Parent = ReplicatedStorage
-
-local hudGui = Instance.new("ScreenGui")
-hudGui.Name = "SquidHudUI"
-hudGui.ResetOnSpawn = false
-hudGui.Parent = StarterGui
-
-local topFrame = Instance.new("Frame")
-topFrame.Size = UDim2.new(0, 420, 0, 48)
-topFrame.Position = UDim2.new(0.5, -210, 0.015, 0)
-topFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 28)
-topFrame.BackgroundTransparency = 0.15
-topFrame.Parent = hudGui
-
-local topCorner = Instance.new("UICorner")
-topCorner.CornerRadius = UDim.new(0, 12)
-topCorner.Parent = topFrame
-
-local hStroke = Instance.new("UIStroke")
-hStroke.Color = PINK
-hStroke.Thickness = 2
-hStroke.Parent = topFrame
-
-local symLbl = Instance.new("TextLabel")
-symLbl.Size = UDim2.new(0.32, 0, 1, 0)
-symLbl.Position = UDim2.new(0.03, 0, 0, 0)
-symLbl.BackgroundTransparency = 1
-symLbl.Text = "○ △ □  456"
-symLbl.Font = Enum.Font.GothamBlack
-symLbl.TextSize = 16
-symLbl.TextXAlignment = Enum.TextXAlignment.Left
-symLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-symLbl.Parent = topFrame
-
-local botsBtn = Instance.new("TextButton")
-botsBtn.Name = "BotsBtn"
-botsBtn.Size = UDim2.new(0.31, 0, 0.72, 0)
-botsBtn.Position = UDim2.new(0.35, 0, 0.14, 0)
-botsBtn.BackgroundColor3 = TEAL
-botsBtn.Text = "Запустить ботов"
-botsBtn.Font = Enum.Font.GothamBold
-botsBtn.TextSize = 12
-botsBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-botsBtn.Parent = topFrame
-
-local bCorner = Instance.new("UICorner")
-bCorner.CornerRadius = UDim.new(0, 8)
-bCorner.Parent = botsBtn
-
-local resetBtn = Instance.new("TextButton")
-resetBtn.Name = "ResetBtn"
-resetBtn.Size = UDim2.new(0.29, 0, 0.72, 0)
-resetBtn.Position = UDim2.new(0.68, 0, 0.14, 0)
-resetBtn.BackgroundColor3 = PINK
-resetBtn.Text = "Новый мост"
-resetBtn.Font = Enum.Font.GothamBold
-resetBtn.TextSize = 12
-resetBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-resetBtn.Parent = topFrame
-
-local rCorner = Instance.new("UICorner")
-rCorner.CornerRadius = UDim.new(0, 8)
-rCorner.Parent = resetBtn
-
-local hudClient = Instance.new("LocalScript")
-hudClient.Source = [[
-	local remote = game:GetService("ReplicatedStorage"):WaitForChild("GameControlEvent")
-	script.Parent:WaitForChild("BotsBtn").MouseButton1Click:Connect(function()
-		remote:FireServer("SpawnBots")
-	end)
-	script.Parent:WaitForChild("ResetBtn").MouseButton1Click:Connect(function()
-		remote:FireServer("ResetBridge")
-	end)
-]]
-hudClient.Parent = topFrame
-
-local chatGui = Instance.new("ScreenGui")
-chatGui.Name = "SquidChatUI"
-chatGui.ResetOnSpawn = false
-chatGui.Parent = StarterGui
-
-local chatBox = Instance.new("Frame")
-chatBox.Size = UDim2.new(0, 330, 0, 185)
-chatBox.Position = UDim2.new(0.012, 0, 0.73, 0)
-chatBox.BackgroundColor3 = Color3.fromRGB(18, 20, 28)
-chatBox.BackgroundTransparency = 0.22
-chatBox.Parent = chatGui
-
-local chatCorner = Instance.new("UICorner")
-chatCorner.CornerRadius = UDim.new(0, 12)
-chatCorner.Parent = chatBox
-
-local cStroke = Instance.new("UIStroke")
-cStroke.Color = PINK
-cStroke.Transparency = 0.4
-cStroke.Parent = chatBox
-
-local scroll = Instance.new("ScrollingFrame")
-scroll.Name = "Messages"
-scroll.Size = UDim2.new(0.94, 0, 0.72, 0)
-scroll.Position = UDim2.new(0.03, 0, 0.04, 0)
-scroll.BackgroundTransparency = 1
-scroll.ScrollBarThickness = 4
-scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-scroll.Parent = chatBox
-
-local listLayout = Instance.new("UIListLayout")
-listLayout.Padding = UDim.new(0, 4)
-listLayout.Parent = scroll
-
-local input = Instance.new("TextBox")
-input.Name = "InputBox"
-input.Size = UDim2.new(0.74, 0, 0.18, 0)
-input.Position = UDim2.new(0.03, 0, 0.79, 0)
-input.BackgroundColor3 = Color3.fromRGB(28, 32, 42)
-input.PlaceholderText = "Написать в чат..."
-input.Text = ""
-input.Font = Enum.Font.Gotham
-input.TextSize = 14
-input.TextColor3 = Color3.fromRGB(255, 255, 255)
-input.ClearTextOnFocus = false
-input.Parent = chatBox
-
-local inCorner = Instance.new("UICorner")
-inCorner.CornerRadius = UDim.new(0, 8)
-inCorner.Parent = input
-
-local sendBtn = Instance.new("TextButton")
-sendBtn.Name = "SendBtn"
-sendBtn.Size = UDim2.new(0.18, 0, 0.18, 0)
-sendBtn.Position = UDim2.new(0.79, 0, 0.79, 0)
-sendBtn.BackgroundColor3 = PINK
-sendBtn.Text = ">"
-sendBtn.Font = Enum.Font.GothamBlack
-sendBtn.TextSize = 16
-sendBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-sendBtn.Parent = chatBox
-
-local sCorner = Instance.new("UICorner")
-sCorner.CornerRadius = UDim.new(0, 8)
-sCorner.Parent = sendBtn
-
-local clientChat = Instance.new("LocalScript")
-clientChat.Source = [[
-	local remote = game:GetService("ReplicatedStorage"):WaitForChild("SquidChatEvent")
-	local frame = script.Parent
-	local scroll = frame:WaitForChild("Messages")
-	local input = frame:WaitForChild("InputBox")
-	local sendBtn = frame:WaitForChild("SendBtn")
-
-	local function sendMsg()
-		local txt = input.Text
-		if txt and txt:gsub("%s+", "") ~= "" then
-			remote:FireServer(txt:sub(1, 120))
-			input.Text = ""
-		end
 	end
 
-	sendBtn.MouseButton1Click:Connect(sendMsg)
-	input.FocusLost:Connect(function(ep)
-		if ep then
-			sendMsg()
-		end
-	end)
+	-- Наклон корпуса
+	if rootJoint and origC0 then
+		local targetAngle = sliding and math.rad(55) or (isRunning and math.rad(-15) or (moving and math.rad(-4) or 0))
+		rootJoint.C0 = rootJoint.C0:Lerp(origC0 * CFrame.Angles(targetAngle, 0, 0), math.min(1, dt * 12))
+	end
 
-	remote.OnClientEvent:Connect(function(senderName, text)
-		local lbl = Instance.new("TextLabel")
-		lbl.Size = UDim2.new(1, -6, 0, 0)
-		lbl.AutomaticSize = Enum.AutomaticSize.Ylbl.BackgroundTransparency = 1
-lbl.TextWrapped = true
-lbl.TextXAlignment = Enum.TextXAlignment.Left
-lbl.Font = Enum.Font.GothamSemibold
-lbl.TextSize = 13
-lbl.TextColor3 = Color3.fromRGB(245, 245, 250)
-lbl.Text = "[" .. senderName .. "]: " .. text
-lbl.Parent = scroll
-task.wait()
-scroll.CanvasPosition = Vector2.new(0, scroll.AbsoluteCanvasSize.Y)
+	-- Живое покачивание камеры как в Blackout Revival
+	if moving and hum.FloorMaterial ~= Enum.Material.Air then
+		local freq = isRunning and 14 or 8
+		local amp = isRunning and 0.45 or 0.18
+		bobTimer = bobTimer + dt * freq
+		local bobY = math.sin(bobTimer) * amp
+		local bobX = math.cos(bobTimer * 0.5) * (amp * 0.6)
+		hum.CameraOffset = hum.CameraOffset:Lerp(Vector3.new(bobX, bobY, 0), math.min(1, dt * 12))
+	else
+		hum.CameraOffset = hum.CameraOffset:Lerp(Vector3.new(0, 0, 0), math.min(1, dt * 8))
+	end
+
+	-- Легкий наклон камеры при поворотах
+	local moveSide = hrp.CFrame:VectorToObjectSpace(hum.MoveDirection).X
+	local targetRoll = -moveSide * math.rad(isRunning and 3.5 or 1.5)
+	currentRoll = currentRoll + (targetRoll - currentRoll) * math.min(1, dt * 10)
+	cam.CFrame = cam.CFrame * CFrame.Angles(0, 0, currentRoll)
+
+	bar.Size = UDim2.new(math.clamp(stamina / MAX_STAMINA, 0, 1), 0, 1, 0)
+	bar.BackgroundColor3 = exhausted and Color3.fromRGB(237, 27, 118) or Color3.fromRGB(36, 159, 156)
 end)
-]]
-clientChat.Parent = chatBox
--- 3. СЕРВЕР: ЖИВЫЕ БОТЫ-ИГРОКИ И ОХРАННИКИ С ТЕНЯМИ
-if ServerScriptService:FindFirstChild("SquidGameServer") then
-	ServerScriptService.SquidGameServer:Destroy()
-end
-local srv = Instance.new("Script")
-srv.Name = "SquidGameServer"
-srv.Source = [[
-local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local chatRemote = ReplicatedStorage:WaitForChild("SquidChatEvent")
-local ctrlRemote = ReplicatedStorage:WaitForChild("GameControlEvent")
-local worldRoot = workspace:WaitForChild("SquidMasterProject")
-local glassFolder = worldRoot:WaitForChild("GlassArena"):WaitForChild("GlassBridge")
-local botsFolder = worldRoot:WaitForChild("PlayerBots")
-local guardsFolder = worldRoot:WaitForChild("Guards")
-local winPad = worldRoot:WaitForChild("GlassArena"):WaitForChild("WinTrigger")
-local TEAL = Color3.fromRGB(36, 159, 156)
-local PINK = Color3.fromRGB(237, 27, 118)
-local function createAvatarRig(name, cframe, isGuard, labelText, parentFolder)
-local model = Instance.new("Model")
-model.Name = name
-local skins = {
-Color3.fromRGB(245, 205, 175),
-Color3.fromRGB(225, 180, 145),
-Color3.fromRGB(185, 135, 100)
-}
-local skinCol = isGuard and Color3.fromRGB(15, 15, 18) or skins[math.random(1, #skins)]
-local suitCol = isGuard and PINK or TEAL
-local function makeLimb(n, sz, col, mat)
-local p = Instance.new("Part")
-p.Name = n
-p.Size = sz
-p.Color = col
-p.Material = mat or Enum.Material.SmoothPlastic
-p.CanCollide = (n == "Torso")
-p.CastShadow = true
-p.Parent = model
-return p
-end
-local hrp = makeLimb("HumanoidRootPart", Vector3.new(2, 2, 1), suitCol)
-hrp.Transparency = 1
-hrp.CanCollide = false
-local torso = makeLimb("Torso", Vector3.new(2, 2, 1), suitCol, Enum.Material.Fabric)
-local head = makeLimb("Head", Vector3.new(1.2, 1.2, 1.2), skinCol, Enum.Material.SmoothPlastic)
-local hMesh = Instance.new("SpecialMesh")
-hMesh.MeshType = Enum.MeshType.Head
-hMesh.Scale = Vector3.new(1.25, 1.25, 1.25)
-hMesh.Parent = head
-local lArm = makeLimb("Left Arm", Vector3.new(1, 2, 1), suitCol, Enum.Material.Fabric)
-local rArm = makeLimb("Right Arm", Vector3.new(1, 2, 1), suitCol, Enum.Material.Fabric)
-local lLeg = makeLimb("Left Leg", Vector3.new(1, 2, 1), suitCol, Enum.Material.Fabric)
-local rLeg = makeLimb("Right Leg", Vector3.new(1, 2, 1), suitCol, Enum.Material.Fabric)
-local function joint(n, p0, p1, c0, c1)
-local m = Instance.new("Motor6D")
-m.Name = n
-m.Part0 = p0
-m.Part1 = p1
-m.C0 = c0
-m.C1 = c1
-m.Parent = p0
-end
-joint("RootJoint", hrp, torso, CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), math.rad(180), 0), CFrame.new(0, 0, 0) * CFrame.Angles(math.rad(-90), math.rad(180), 0))
-joint("Neck", torso, head, CFrame.new(0, 1, 0) * CFrame.Angles(math.rad(-90), math.rad(180), 0), CFrame.new(0, -0.5, 0) * CFrame.Angles(math.rad(-90), math.rad(180), 0))
-joint("Left Shoulder", torso, lArm, CFrame.new(-1, 0.5, 0) * CFrame.Angles(0, math.rad(-90), 0), CFrame.new(0.5, 0.5, 0) * CFrame.Angles(0, math.rad(-90), 0))
-joint("Right Shoulder", torso, rArm, CFrame.new(1, 0.5, 0) * CFrame.Angles(0, math.rad(90), 0), CFrame.new(-0.5, 0.5, 0) * CFrame.Angles(0, math.rad(90), 0))
-joint("Left Hip", torso, lLeg, CFrame.new(-1, -1, 0) * CFrame.Angles(0, math.rad(-90), 0), CFrame.new(-0.5, 1, 0) * CFrame.Angles(0, math.rad(-90), 0))
-joint("Right Hip", torso, rLeg, CFrame.new(1, -1, 0) * CFrame.Angles(0, math.rad(90), 0), CFrame.new(0.5, 1, 0) * CFrame.Angles(0, math.rad(90), 0))
-local hum = Instance.new("Humanoid")
-hum.UseJumpPower = true
-hum.JumpPower = 56
-hum.WalkSpeed = 16
-hum.Parent = model
-if isGuard then
-hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-local sGui = Instance.new("SurfaceGui")
-sGui.Face = Enum.NormalId.Front
-sGui.Parent = head
-local lbl = Instance.new("TextLabel")
-lbl.Size = UDim2.new(1, 0, 1, 0)
-lbl.BackgroundTransparency = 1
-lbl.Text = labelText
-lbl.Font = Enum.Font.GothamBlack
-lbl.TextSize = 68
-lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-lbl.Parent = sGui
-local gun = Instance.new("Part")
-gun.Name = "MP5"
-gun.Size = Vector3.new(0.28, 0.5, 2.2)
-gun.Color = Color3.fromRGB(20, 22, 28)
-gun.Material = Enum.Material.Metal
-gun.CanCollide = false
-gun.CFrame = torso.CFrame * CFrame.new(0.3, -0.1, -0.75) * CFrame.Angles(0, math.rad(45), 0)
-gun.Parent = model
-local weld = Instance.new("WeldConstraint")
-weld.Part0 = torso
-weld.Part1 = gun
-weld.Parent = gun
-else
-hum.DisplayName = "Участник " .. labelText
-local bGui = Instance.new("SurfaceGui")
-bGui.Face = Enum.NormalId.Back
-bGui.Parent = torso
-local lbl = Instance.new("TextLabel")
-lbl.Size = UDim2.new(1, 0, 1, 0)
-lbl.BackgroundTransparency = 1
-lbl.Text = labelText
-lbl.Font = Enum.Font.GothamBlack
-lbl.TextSize = 52
-lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-lbl.Parent = bGui
-end
-model.PrimaryPart = hrp
-model:PivotTo(cframe)
-model.Parent = parentFolder
-return model
-end
-local guardSpawns = {
-{cf = CFrame.new(-30, 6.5, 108) * CFrame.Angles(0, math.rad(165), 0), sym = "□"},
-{cf = CFrame.new(30, 6.5, 108) * CFrame.Angles(0, math.rad(-165), 0), sym = "□"},
-{cf = CFrame.new(-25, 6.5, 16) * CFrame.Angles(0, math.rad(-25), 0), sym = "□"},
-{cf = CFrame.new(25, 6.5, 16) * CFrame.Angles(0, math.rad(25), 0), sym = "□"},
-{cf = CFrame.new(-44, 6.5, -140) * CFrame.Angles(0, math.rad(-90), 0), sym = "△"},
-{cf = CFrame.new(44, 6.5, -140) * CFrame.Angles(0, math.rad(90), 0), sym = "○"},
-{cf = CFrame.new(-44, 6.5, -320) * CFrame.Angles(0, math.rad(-90), 0), sym = "△"},
-{cf = CFrame.new(44, 6.5, -320) * CFrame.Angles(0, math.rad(90), 0), sym = "○"},
-{cf = CFrame.new(-44, 6.5, -500) * CFrame.Angles(0, math.rad(-90), 0), sym = "△"},
-{cf = CFrame.new(44, 6.5, -500) * CFrame.Angles(0, math.rad(90), 0), sym = "○"},
-{cf = CFrame.new(-28, 6.5, -945) * CFrame.Angles(0, math.rad(155), 0), sym = "□"},
-{cf = CFrame.new(28, 6.5, -945) * CFrame.Angles(0, math.rad(-155), 0), sym = "□"}
-}
-for idx, g in ipairs(guardSpawns) do
-local guardRig = createAvatarRig("Guard_" .. idx, g.cf, true, g.sym, guardsFolder)
-local gHrp = guardRig:FindFirstChild("HumanoidRootPart")
-if gHrp then
-gHrp.Anchored = true
-task.spawn(function()
-while guardRig.Parent do
-task.wait(0.15)
-local nearest, dist = nil, 65
-for _, pl in ipairs(Players:GetPlayers()) do
-local pHrp = pl.Character and pl.Character:FindFirstChild("HumanoidRootPart")
-if pHrp then
-local d = (pHrp.Position - gHrp.Position).Magnitude
-if d < dist then
-dist = d
-nearest = pHrp
-end
-end
-end
-if nearest then
-local lookPos = Vector3.new(nearest.Position.X, gHrp.Position.Y, nearest.Position.Z)
-gHrp.CFrame = gHrp.CFrame:Lerp(CFrame.lookAt(gHrp.Position, lookPos), 0.25)
-end
-end
-end)
-end
-end
-local function getGlassPane(row, side)
-for _, p in ipairs(glassFolder:GetChildren()) do
-if p.Name == "GlassPane" and p:GetAttribute("Row") == row and p:GetAttribute("Side") == side then
-return p
-end
-end
-return nil
-end
-local function rebuildGlass()
-for r = 1, 45 do
-local safeSide = math.random(1, 2)
-for s = 1, 2 do
-local p = getGlassPane(r, s)
-if p then
-p:SetAttribute("IsSafe", s == safeSide)
-p:SetAttribute("Broken", false)
-p.Transparency = 0.32
-p.CanCollide = true
-end
-end
-end
-end
-local function spawnAIBots()
-botsFolder:ClearAllChildren()
-local botNumbers = {"067", "218", "101", "199", "240", "001", "212", "324"}
-for idx, numStr in ipairs(botNumbers) do
-task.spawn(function()
-task.wait((idx - 1) * 2.0)
-local bot = createAvatarRig("Player_" .. numStr, CFrame.new(math.random(-14, 14), 6.5, 150), false, numStr, botsFolder)
-local hum = bot:WaitForChild("Humanoid")
-local hrp = bot:WaitForChild("HumanoidRootPart")
-local lSh = bot.Torso:FindFirstChild("Left Shoulder")
-local rSh = bot.Torso:FindFirstChild("Right Shoulder")
-local lHp = bot.Torso:FindFirstChild("Left Hip")
-local rHp = bot.Torso:FindFirstChild("Right Hip")
-local origLSh, origRSh = lSh.C0, rSh.C0
-local origLHp, origRHp = lHp.C0, rHp.C0
-task.spawn(function()
-local t = 0
-while bot.Parent and hum.Health > 0 do
-local dt = task.wait(0.04)
-if hrp.AssemblyLinearVelocity.Magnitude > 1 then
-t = t + dt * 10
-local swing = math.sin(t) * 0.65
-lSh.C0 = origLSh * CFrame.Angles(0, 0, swing)
-rSh.C0 = origRSh * CFrame.Angles(0, 0, swing)
-lHp.C0 = origLHp * CFrame.Angles(0, 0, -swing)
-rHp.C0 = origRHp * CFrame.Angles(0, 0, -swing)
-else
-lSh.C0 = origLSh
-rSh.C0 = origRSh
-lHp.C0 = origLHp
-rHp.C0 = origRHp
-end
-if hrp.Position.Y < -25 then
-hum.Health = 0
-task.wait(1.5)
-if bot.Parent then
-bot:Destroy()
-end
-end
-end
-end)
-hum:MoveTo(Vector3.new(math.random(-8, 8), 4, 88))
-hum.MoveToFinished:Wait()
-hum:MoveTo(Vector3.new(math.random(-8, 8), 4, 14))
-hum.MoveToFinished:Wait()
-for row = 1, 45 do
-if not bot.Parent or hum.Health <= 0 then
-break
-end
-task.wait(math.random(3, 8) / 10)
-local p1 = getGlassPane(row, 1)
-local p2 = getGlassPane(row, 2)
-local chosenSide = math.random(1, 2)
-if p1 and p1:GetAttribute("Broken") then
-chosenSide = 2
-end
-if p2 and p2:GetAttribute("Broken") then
-chosenSide = 1
-end
-local targetPane = (chosenSide == 1) and p1 or p2
-if targetPane and bot.Parent and hum.Health > 0 then
-hum:MoveTo(targetPane.Position + Vector3.new(0, 1, 0))
-task.wait(0.08)
-hum.Jump = true
-hum.MoveToFinished:Wait()
-end
-end
-if bot.Parent and hum.Health > 0 then
-hum:MoveTo(Vector3.new(0, 4, -955))
-hum.Jump = true
-task.wait(3)
-if bot.Parent then
-bot:Destroy()
-end
-end
-end)
-end
-end
-ctrlRemote.OnServerEvent:Connect(function(_, action)
-if action == "ResetBridge" then
-rebuildGlass()
-elseif action == "SpawnBots" then
-spawnAIBots()
-end
-end)
-chatRemote.OnServerEvent:Connect(function(player, msg)
-if type(msg) == "string" and #msg > 0 then
-chatRemote:FireAllClients(player.Name, msg:sub(1, 120))
-end
-end)
-local winDb = {}
-winPad.Touched:Connect(function(hit)
-local p = Players:GetPlayerFromCharacter(hit.Parent)
-if p and not winDb[p] and p:FindFirstChild("leaderstats") then
-winDb[p] = true
-p.leaderstats.Wins.Value = p.leaderstats.Wins.Value + 1
-local hrp = hit.Parent:FindFirstChild("HumanoidRootPart")
-if hrp then
-hrp.CFrame = CFrame.new(0, 8, 160)
-end
-rebuildGlass()
-task.wait(2)
-winDb[p] = nil
-end
-end)
-Players.PlayerAdded:Connect(function(p)
-local ls = Instance.new("Folder")
-ls.Name = "leaderstats"
-ls.Parent = p
-local wn = Instance.new("IntValue")
-wn.Name = "Wins"
-wn.Value = 0
-wn.Parent = ls
-local num = Instance.new("IntValue")
-num.Name = "Number"
-num.Value = math.random(1, 456)
-num.Parent = ls
-p.CharacterAdded:Connect(function(c)
-local hrp = c:WaitForChild("HumanoidRootPart")
-local hum = c:WaitForChild("Humanoid")
-task.wait(0.15)
-hrp.CFrame = CFrame.new(math.random(-18, 18), 8, 165)
-local bc = c:FindFirstChildOfClass("BodyColors")
-if bc then
-bc.TorsoColor3 = TEAL
-bc.LeftLegColor3 = TEAL
-bc.RightLegColor3 = TEAL
-end
-task.spawn(function()
-while c.Parent and hum.Health > 0 do
-task.wait(0.2)
-if hrp.Position.Y < -35 then
-hum.Health = 0
-end
-end
-end)
-end)
-end)
-task.delay(2, spawnAIBots)
-]]
-srv.Parent = ServerScriptService  -  Studio
-  22:57:45.211  The Parent property of Instance is locked, current parent: Place16, new parent NULL  -  Studio
-  22:57:45.211  The Parent property of SerializationService is locked, current parent: Place16, new parent NULL  -  Studio
-  22:57:45.211  The Parent property of VideoScreenCaptureService is locked, current parent: Place16, new parent NULL  -  Studio
-  22:57:45.366  CommandBar:367: Expected identifier when parsing expression, got '#'  -  Studio
